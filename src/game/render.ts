@@ -73,7 +73,6 @@ let cache: {
   missileBody: SkPath;
   missileNose: SkPath;
   missileFins: SkPath;
-  tracerHead: SkPath;
   muzzleCone: SkPath;
   pickupHex: SkPath;
   iconRepair: SkPath;
@@ -95,6 +94,7 @@ interface BulletStyle {
   hot: SkPaint;
   core: SkPaint;
   white: SkPaint;
+  streak: SkPaint;
   radius: number;
   tailLen: number;
 }
@@ -114,11 +114,12 @@ let missileStylesCache: Record<PlaneType, MissileStyle> | null = null;
 function makeBulletStyle(outer: string, flame: string, hot: string, core: string, radius: number, tailLen: number): BulletStyle {
   return {
     outer: paint(outer, 0, 0.32),
-    trail: paint(flame, 0, 0.28),
+    trail: paint(flame, 1.4, 0.26),
     flame: paint(flame, radius * 0.85, 0.88),
-    hot: paint(hot),
+    hot: paint(hot, radius * 0.52, 0.96),
     core: paint(core),
     white: paint('#ffffff'),
+    streak: paint(core, radius * 0.32, 0.95),
     radius,
     tailLen,
   };
@@ -202,7 +203,6 @@ function getCache() {
     missileFins: Skia.Path.MakeFromSVGString(
       'M -4 -2 L -9.5 -6 L -11 -6 L -8.5 -2 Z M -4 2 L -9.5 6 L -11 6 L -8.5 2 Z M 2 -2 L -0.5 -4.2 L -2 -4.2 L -1.2 -2 Z M 2 2 L -0.5 4.2 L -2 4.2 L -1.2 2 Z',
     )!,
-    tracerHead: polyPath([[5.5, 0], [0.5, 1.35], [-6.5, 0.55], [-6.5, -0.55], [0.5, -1.35]]),
     muzzleCone: Skia.Path.MakeFromSVGString(
       'M 0 0 L 14 -3.2 L 8 -0.8 L 17 0 L 8 0.8 L 14 3.2 Z M 0 0 L 5 -6 L 2.5 -1.2 L 5 6 L 2.5 1.2 Z',
     )!,
@@ -280,6 +280,7 @@ function getCache() {
       groundFireOuter: paint('#e62200'),
       groundSmoke: paint('rgba(28, 32, 38, 0.75)'),
       missileShadow: paint('rgba(0, 8, 20, 0.3)'),
+      casing: paint('#fbbf24', 0, 0.9),
       // Enhanced explosion paints (Sky Force Reloaded cinematic fireballs)
       boomBloom: paint('#ff4400', 0, 0.35),
       boomFireOuter: paint('#cc2200'),
@@ -579,7 +580,7 @@ export class FxSystem {
         this.list.push({ x: e.x, y: e.y, age: 0, life, kind: e.kind });
       }
     }
-    if (this.list.length > 280) this.list.splice(0, this.list.length - 280);
+    if (this.list.length > 160) this.list.splice(0, this.list.length - 160);
   }
 
   update(dt: number, planes?: Plane[], clouds?: Cloud[], worldTime = 0) {
@@ -774,7 +775,7 @@ export class FxSystem {
         }
       }
     }
-    if (this.list.length > 280) this.list.splice(0, this.list.length - 280);
+    if (this.list.length > 160) this.list.splice(0, this.list.length - 160);
   }
 }
 
@@ -1182,37 +1183,23 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
   const bStyles = getBulletStyles();
   const mStyles = getMissileStyles();
 
-  // Bullets: Realistic supersonic ballistic tracer rounds per aircraft
+  // Bullets: Fast supersonic ballistic tracer rounds per aircraft (zero matrix stack ops)
   for (const b of w.bullets) {
     const bx = b.x + b.vx * ex;
     const by = b.y + b.vy * ex;
     if (!visible(bx, by, 40)) continue;
-    const bAngle = Math.atan2(b.vy, b.vx);
     const bSpeed = Math.hypot(b.vx, b.vy);
     const bDirX = bSpeed > 0 ? b.vx / bSpeed : 1;
     const bDirY = bSpeed > 0 ? b.vy / bSpeed : 0;
     const bs = b.flak ? bStyles.flak : bStyles[ownerTypes[b.owner] ?? 'fighter'];
-    const sc = bs.radius / 3.6;
-
-    // Long fading supersonic tracer wake
     const streakLen = bs.tailLen * 1.9;
-    bs.trail.setAlphaf(0.24);
+
+    // 1) Long supersonic tracer wake + mid flame body
     canvas.drawLine(bx - bDirX * streakLen, by - bDirY * streakLen, bx, by, bs.trail);
-    bs.trail.setAlphaf(0.45);
     canvas.drawLine(bx - bDirX * (streakLen * 0.48), by - bDirY * (streakLen * 0.48), bx, by, bs.flame);
-
-    // Outer radiant heat halo around the round
-    canvas.drawCircle(bx, by, bs.radius * 1.45, bs.outer);
-
-    // Sleek pointed ogive projectile + incandescent core + white-hot tip
-    canvas.save();
-    canvas.translate(bx, by);
-    canvas.rotate((bAngle * 180) / Math.PI, 0, 0);
-    canvas.scale(sc, sc);
-    canvas.drawPath(c.tracerHead, bs.hot);
-    canvas.drawOval(Skia.XYWHRect(-2.5, -0.85, 6.5, 1.7), bs.core);
-    canvas.drawCircle(3.2, 0, 0.95, bs.white);
-    canvas.restore();
+    // 2) Incandescent projectile core + white-hot tip
+    canvas.drawLine(bx - bDirX * 7, by - bDirY * 7, bx + bDirX * 3.5, by + bDirY * 3.5, bs.hot);
+    canvas.drawCircle(bx + bDirX * 2.5, by + bDirY * 2.5, bs.radius * 0.36, bs.white);
   }
 
   // Missiles: Per-flight tactical guided ordnance with sleek airframe, canards, fins & thruster cone
@@ -1609,13 +1596,11 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       canvas.drawCircle(len * 0.7, 0, len * 0.45, c.p.spark);
       canvas.restore();
     } else if (f.kind === 'casing') {
-      const alpha = Math.max(0, 1 - t);
-      const casingPaint = fillFor('#fbbf24');
-      casingPaint.setAlphaf(alpha * 0.9);
+      c.p.casing.setAlphaf(Math.max(0, 1 - t) * 0.9);
       canvas.save();
       canvas.translate(f.x, f.y);
       canvas.rotate(((f.angle ?? 0) * 180) / Math.PI, 0, 0);
-      canvas.drawRect(Skia.XYWHRect(-2.4, -0.9, 4.8, 1.8), casingPaint);
+      canvas.drawRect(Skia.XYWHRect(-2.4, -0.9, 4.8, 1.8), c.p.casing);
       canvas.restore();
     } else if (f.kind === 'spark') {
       const alpha = Math.max(0, 1 - t);

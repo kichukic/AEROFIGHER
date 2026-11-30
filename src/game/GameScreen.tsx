@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Canvas, createPicture, Picture, SkPicture } from '@shopify/react-native-skia';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -11,6 +11,9 @@ import { drawFrame, FxSystem } from './render';
 import { startBgm, stopBgm } from './audio';
 import { Feedback } from './feedback';
 import { findAutoFireTarget, findLockTarget } from '../sim/world';
+
+const MemoHud = memo(Hud);
+const MemoControls = memo(Controls);
 
 const END_DELAY = 2.5;
 
@@ -28,6 +31,7 @@ export function GameScreen() {
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [autoFire, setAutoFire] = useState(true);
   const [autoFiring, setAutoFiring] = useState(false);
+  const [hasMissileLock, setHasMissileLock] = useState(false);
   const [accolade, setAccolade] = useState<{ title: string; subtitle?: string; color?: string } | null>(null);
   const accoladeTimer = useRef<any>(null);
   const autoFireRef = useRef(true);
@@ -167,6 +171,7 @@ export function GameScreen() {
         feed.current = feed.current.filter((f) => time - f.at < 6);
         setHudTick((n) => (n + 1) % 1e6);
         setFeedView(feed.current);
+        setHasMissileLock(Boolean(me && me.alive && me.missiles > 0 && findLockTarget(session.world, me) !== null));
       }
 
       if (session.world.ended) {
@@ -187,15 +192,28 @@ export function GameScreen() {
     };
   }, [session, sound, vibration]);
 
+  const onToggleAutoFire = useCallback(() => setAutoFire((v) => !v), []);
+  const onControlInput = useCallback(
+    (i: Input) => {
+      inputRef.current = i;
+      if (!session) return;
+      const mePlane = session.world.planes.find((p) => p.id === session.myId);
+      const autoTarget = autoFireRef.current && mePlane ? findAutoFireTarget(session.world, mePlane) : null;
+      const shouldFire = i.fire || (autoTarget?.inSights ?? false);
+      session.setInput({ ...i, fire: shouldFire });
+    },
+    [session],
+  );
+
   if (!session) return null;
   const me = session.world.planes.find((p) => p.id === session.myId);
 
   return (
     <View style={{ flex: 1, backgroundColor: '#050c18' }}>
       <Canvas style={StyleSheet.absoluteFill}>{picture ? <Picture picture={picture} /> : null}</Canvas>
-      <Hud session={session} feed={feedView} tick={hudTick} accolade={accolade} />
+      <MemoHud session={session} feed={feedView} tick={hudTick} accolade={accolade} />
       {!session.world.ended ? (
-        <Controls
+        <MemoControls
           width={width}
           height={height}
           missiles={me?.missiles ?? 0}
@@ -204,15 +222,9 @@ export function GameScreen() {
           specialMax={me ? SPECIALS[me.type].cooldown : 1}
           autoFire={autoFire}
           autoFiring={autoFiring}
-          hasMissileLock={me ? findLockTarget(session.world, me) !== null : false}
-          onToggleAutoFire={() => setAutoFire((v) => !v)}
-          onInput={(i: Input) => {
-            inputRef.current = i;
-            const mePlane = session.world.planes.find((p) => p.id === session.myId);
-            const autoTarget = autoFireRef.current && mePlane ? findAutoFireTarget(session.world, mePlane) : null;
-            const shouldFire = i.fire || (autoTarget?.inSights ?? false);
-            session.setInput({ ...i, fire: shouldFire });
-          }}
+          hasMissileLock={hasMissileLock}
+          onToggleAutoFire={onToggleAutoFire}
+          onInput={onControlInput}
         />
       ) : null}
       <Pressable onPress={() => setConfirmLeave(true)} style={styles.menuBtn} hitSlop={10}>

@@ -1,5 +1,5 @@
 import {
-  BlurStyle, ClipOp, PaintStyle, Skia, SkCanvas, SkPaint, SkPath, SkRect, StrokeCap, StrokeJoin, TileMode,
+  ClipOp, PaintStyle, Skia, SkCanvas, SkPaint, SkPath, SkRect, StrokeCap, StrokeJoin, TileMode,
 } from '@shopify/react-native-skia';
 import { PlaneType } from '../sim/types';
 
@@ -276,12 +276,13 @@ let common: {
   strobeRed: SkPaint;
   nozzle: SkPaint;
   hitFlash: SkPaint;
+  flameOuterPath: SkPath;
+  flameInnerPath: SkPath;
 } | null = null;
 
 function getCommon() {
   if (common) return common;
-  const shadow = fill('#000000', 0.35);
-  shadow.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, 0.12, true));
+  const shadow = fill('#000000', 0.28);
   common = {
     outline: stroke('#0a0e14', 0.11),
     innerLine: stroke('#0a0e14', 0.045, 0.9),
@@ -299,6 +300,8 @@ function getCommon() {
     strobeRed: fill('#ff2a4a', 0.95),
     nozzle: fill('#1e293b'),
     hitFlash: fill('#ffffff', 0.85),
+    flameOuterPath: P('M 0 -0.11 Q -0.6 -0.08 -1 0 Q -0.6 0.08 0 0.11 Z'),
+    flameInnerPath: P('M 0 -0.06 L -0.55 0 L 0 0.06 Z'),
   };
   return common;
 }
@@ -331,14 +334,16 @@ export function drawPlane(
   const bankFactor = 1 - Math.abs(bank) * 0.28;
   canvas.scale(scale, scale * bankFactor);
 
-  // Jet flame behind everything.
+  // Jet flame behind everything (using cached unit paths, zero per-frame SVG parsing).
   const flicker = 0.85 + Math.sin(time * 45 + x) * 0.15;
   for (const [jx, jy] of d.jets) {
     const len = (0.3 + throttle * 0.6) * flicker;
-    const o = Skia.Path.MakeFromSVGString(`M ${jx} ${jy - 0.11} Q ${jx - len * 0.6} ${jy - 0.08} ${jx - len} ${jy} Q ${jx - len * 0.6} ${jy + 0.08} ${jx} ${jy + 0.11} Z`);
-    const i = Skia.Path.MakeFromSVGString(`M ${jx} ${jy - 0.06} L ${jx - len * 0.55} ${jy} L ${jx} ${jy + 0.06} Z`);
-    if (o) canvas.drawPath(o, c.flameOuter);
-    if (i) canvas.drawPath(i, c.flameInner);
+    canvas.save();
+    canvas.translate(jx, jy);
+    canvas.scale(len, 1);
+    canvas.drawPath(c.flameOuterPath, c.flameOuter);
+    canvas.drawPath(c.flameInnerPath, c.flameInner);
+    canvas.restore();
   }
 
   // 1) Thick cartoon outline around the whole silhouette.
