@@ -84,6 +84,8 @@ let cache: {
   rockRidge: SkPath;
   machCone: SkPath;
   enemyMark: SkPath;
+  birdWingPath: SkPath;
+  birdTailPath: SkPath;
   fill: Record<string, SkPaint>;
   outline: SkPaint;
   font: SkFont;
@@ -240,6 +242,8 @@ function getCache() {
     // Supersonic Mach shockwave cone
     machCone: Skia.Path.MakeFromSVGString('M 1.6 0 L -0.9 -1.5 L -0.75 -1.5 L 1.75 0 L -0.75 1.5 L -0.9 1.5 Z')!,
     enemyMark: Skia.Path.MakeFromSVGString('M -6 -6 L 6 -6 L 0 4 Z')!,
+    birdWingPath: Skia.Path.MakeFromSVGString('M 0.28 0 Q 0.12 -0.52 -0.22 -1.0 Q -0.45 -0.75 -0.35 -0.35 Q -0.22 -0.12 -0.18 0 Q -0.22 0.12 -0.35 0.35 Q -0.45 0.75 -0.22 1.0 Q 0.12 0.52 0.28 0 Z')!,
+    birdTailPath: Skia.Path.MakeFromSVGString('M -0.15 0 L -0.68 -0.24 L -0.74 0 L -0.68 0.24 Z')!,
     fill: {},
     outline: paint('#1b1b2f', 0.12),
     font,
@@ -278,9 +282,11 @@ function getCache() {
       aimGlow: paint('#00e5ff', 0, 0.25),
       alertVignette: paint('#ff1e42', 8, 0.4),
       techBracket: paint('#00e5ff', 2, 0.4),
-      birdOutline: paint('#1e293b', 2.8),
-      birdWing: paint('#f1f5f9', 1.4),
+      birdOutline: paint('#0f172a', 0.12),
+      birdWing: paint('#e2e8f0'),
+      birdTip: paint('#334155'),
       birdBody: paint('#f8fafc'),
+      birdBeak: paint('#f59e0b'),
       cloudShadow: paint('rgba(0, 10, 28, 0.16)'),
       cloudShade: paint('rgba(165, 195, 225, 0.52)'),
       cloudBody: paint('rgba(255, 255, 255, 0.80)'),
@@ -1565,37 +1571,55 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     }
   }
 
-  // Flapping sky birds (hitting one blasts a fire & slows the plane)
+  // Flapping sky birds (curved feathered gulls/hawks; hitting one blasts fire & slows the plane)
   if (w.birds?.length) {
     const birdOutline = c.p.birdOutline;
     const birdWing = c.p.birdWing;
+    const birdTip = c.p.birdTip;
     const birdBody = c.p.birdBody;
+    const birdBeak = c.p.birdBeak;
     const birdShadow = c.p.cloudShadow;
     for (let bi = 0; bi < w.birds.length; bi++) {
       const b = w.birds[bi];
-      if (!visible(b.x, b.y, 32)) continue;
+      if (!visible(b.x, b.y, 36)) continue;
       const ang = Math.atan2(b.vy, b.vx);
       const flap = Math.sin(time * 11 + b.flapPhase);
-      const wingSpan = b.size * (0.75 + 0.25 * Math.cos(flap * 1.2));
-      const sweep = -b.size * (0.35 + flap * 0.28);
+      const wingScaleY = 0.68 + 0.32 * Math.cos(flap * 1.15);
+      const sc = b.size;
 
       // Ground shadow
       canvas.save();
-      canvas.translate(b.x + 14, b.y + 18);
+      canvas.translate(b.x + 15, b.y + 19);
       canvas.rotate((ang * 180) / Math.PI, 0, 0);
-      canvas.drawLine(sweep, -wingSpan * 0.85, b.size * 0.4, 0, birdShadow);
-      canvas.drawLine(b.size * 0.4, 0, sweep, wingSpan * 0.85, birdShadow);
+      canvas.scale(sc * 0.9, sc * 0.9 * wingScaleY);
+      canvas.drawPath(c.birdTailPath, birdShadow);
+      canvas.drawPath(c.birdWingPath, birdShadow);
       canvas.restore();
 
-      // Crisp flapping gull silhouette
+      // Detailed multi-tone feathered bird
       canvas.save();
       canvas.translate(b.x, b.y);
       canvas.rotate((ang * 180) / Math.PI, 0, 0);
-      canvas.drawLine(sweep, -wingSpan, b.size * 0.45, 0, birdOutline);
-      canvas.drawLine(b.size * 0.45, 0, sweep, wingSpan, birdOutline);
-      canvas.drawLine(sweep, -wingSpan, b.size * 0.45, 0, birdWing);
-      canvas.drawLine(b.size * 0.45, 0, sweep, wingSpan, birdWing);
-      canvas.drawCircle(0, 0, 2.8, birdBody);
+      canvas.scale(sc, sc * wingScaleY);
+      canvas.drawPath(c.birdTailPath, birdTip);
+      canvas.drawPath(c.birdTailPath, birdOutline);
+      canvas.drawPath(c.birdWingPath, birdWing);
+      canvas.drawPath(c.birdWingPath, birdOutline);
+      // Dark primary wingtips
+      canvas.drawCircle(-0.22, -0.84, 0.14, birdTip);
+      canvas.drawCircle(-0.22, 0.84, 0.14, birdTip);
+      canvas.restore();
+
+      // Streamlined torso, head & golden beak (un-squashed by wing flap)
+      canvas.save();
+      canvas.translate(b.x, b.y);
+      canvas.rotate((ang * 180) / Math.PI, 0, 0);
+      canvas.scale(sc, sc);
+      canvas.drawOval(Skia.XYWHRect(-0.32, -0.15, 0.72, 0.30), birdBody);
+      canvas.drawOval(Skia.XYWHRect(-0.32, -0.15, 0.72, 0.30), birdOutline);
+      canvas.drawCircle(0.38, 0, 0.13, birdBody);
+      canvas.drawCircle(0.38, 0, 0.13, birdOutline);
+      canvas.drawOval(Skia.XYWHRect(0.46, -0.05, 0.22, 0.10), birdBeak);
       canvas.restore();
     }
   }
