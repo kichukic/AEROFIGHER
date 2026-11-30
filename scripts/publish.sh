@@ -13,6 +13,17 @@ TAG="v${VERSION}"
 ASSET="AeroFighter-${VERSION}.apk"
 MANIFEST="version.json"
 
+echo "==> syncing android/app/build.gradle to $VERSION / code $CODE"
+python3 - <<PY
+from pathlib import Path
+import re
+p = Path("android/app/build.gradle")
+text = p.read_text()
+text = re.sub(r'(^\s*versionCode\s+)\d+', rf'\g<1>{int("$CODE")}', text, count=1, flags=re.M)
+text = re.sub(r'(^\s*versionName\s+)"[^"]*"', rf'\g<1>"$VERSION"', text, count=1, flags=re.M)
+p.write_text(text)
+PY
+
 echo "==> building release APK ($VERSION / code $CODE)"
 (cd android && JAVA_HOME="${JAVA_HOME_AERO:-/home/hijack/Android/jdk-21}" ANDROID_HOME="${ANDROID_HOME:-/home/hijack/Android/Sdk}" ./gradlew assembleRelease --console=plain --no-daemon --max-workers=2 -Dorg.gradle.parallel=false "-Dorg.gradle.jvmargs=-Xmx2560m -XX:MaxMetaspaceSize=768m" -Pandroid.enableMinifyInReleaseBuilds=false -PreactNativeArchitectures="${ARCHS:-arm64-v8a,armeabi-v7a}")
 
