@@ -46,10 +46,22 @@ function checksum(value: unknown): string | undefined {
 
 const READ_CHUNK = 1024 * 1024;
 
-async function fileHash(file: FileSystem.File): Promise<string> {
+export type DownloadProgress = {
+  phase: 'downloading' | 'verifying';
+  written: number;
+  total: number;
+};
+
+async function fileHash(
+  file: FileSystem.File,
+  onProgress?: (hashed: number, total: number) => void,
+): Promise<string> {
   const readable = file as unknown as {
     open: (mode?: FileSystem.FileMode) => FileSystem.FileHandle;
+    size?: number | null;
   };
+  const total = typeof readable.size === 'number' && readable.size > 0 ? readable.size : 0;
+  let hashed = 0;
   const handle = readable.open(FileSystem.FileMode.ReadOnly);
   try {
     const hasher = new Sha256();
@@ -57,6 +69,8 @@ async function fileHash(file: FileSystem.File): Promise<string> {
       const piece = await handle.readBytes(READ_CHUNK);
       if (piece.length === 0) break;
       hasher.update(piece);
+      hashed += piece.length;
+      onProgress?.(hashed, total);
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
     return hasher.hex();
@@ -166,7 +180,7 @@ export async function checkForUpdate(force = false): Promise<Update | null> {
 
 export async function downloadUpdate(
   update: Update,
-  onProgress?: (written: number, total: number) => void,
+  onProgress?: (progress: DownloadProgress) => void,
 ): Promise<string> {
   if (!update.url || !/^https:\/\//i.test(update.url)) {
     throw new Error('Update URL is not a trusted HTTPS link.');
@@ -182,13 +196,20 @@ export async function downloadUpdate(
     // ignore
   }
 
+  const reportDownload = onProgress
+    ? (p: { bytesWritten: number; totalBytes: number }) => {
+        const total = p.totalBytes > 0 ? p.totalBytes : (update.size ?? 0);
+        onProgress({ phase: 'downloading', written: p.bytesWritten, total });
+      }
+    : undefined;
+
   let output: FileSystem.File | null = null;
   let primaryError: unknown = null;
 
   try {
     output = await FileSystem.File.downloadFileAsync(update.url, file, {
       idempotent: true,
-      onProgress: onProgress ? (p) => onProgress(p.bytesWritten, p.totalBytes) : undefined,
+      onProgress: reportDownload,
     });
   } catch (err) {
     primaryError = err;
@@ -219,7 +240,7 @@ export async function downloadUpdate(
           output = await FileSystem.File.downloadFileAsync(apkAsset.url, file, {
             headers: { Accept: 'application/octet-stream', 'User-Agent': 'AeroFighter-Updater' },
             idempotent: true,
-            onProgress: onProgress ? (p) => onProgress(p.bytesWritten, p.totalBytes) : undefined,
+            onProgress: reportDownload,
           });
         }
       }
@@ -241,7 +262,11 @@ export async function downloadUpdate(
     throw new Error('Update manifest is missing an integrity checksum.');
   }
 
-  const sum = await fileHash(output);
+  const expectedTotal = update.size ?? 0;
+  onProgress?.({ phase: 'verifying', written: 0, total: expectedTotal });
+  const sum = await fileHash(output, (hashed, total) => {
+    onProgress?.({ phase: 'verifying', written: hashed, total: total > 0 ? total : expectedTotal });
+  });
   if (sum !== update.sha256) {
     try {
       file.delete();

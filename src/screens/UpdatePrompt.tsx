@@ -14,7 +14,7 @@ type Props = {
   onClose: () => void;
 };
 
-type Phase = 'offer' | 'downloading' | 'installing' | 'error';
+type Phase = 'offer' | 'downloading' | 'verifying' | 'installing' | 'error';
 
 const ICON = require('../../assets/icon.png');
 const MB = 1024 * 1024;
@@ -65,9 +65,11 @@ export function UpdatePrompt({ update, onClose }: Props) {
     if (!shown) return;
     setPhase('downloading');
     setError(null);
+    setBytes({ written: 0, total: shown.size ?? 0 });
     try {
-      const uri = await downloadUpdate(shown, (written, total) => {
-        setBytes({ written, total });
+      const uri = await downloadUpdate(shown, (p) => {
+        setPhase(p.phase);
+        setBytes({ written: p.written, total: p.total });
       });
       setPhase('installing');
       await installUpdate(uri);
@@ -79,14 +81,14 @@ export function UpdatePrompt({ update, onClose }: Props) {
 
   if (!shown) return null;
 
-  const total = bytes.total || shown.size || 0;
-  const share = total ? Math.min(1, bytes.written / total) : 0;
+  const total = bytes.total > 0 ? bytes.total : shown.size || 0;
+  const share = total > 0 ? Math.min(1, Math.max(0, bytes.written / total)) : 0;
   const notes = (shown.notes ?? '')
     .split(/\n+/)
     .map((line) => line.replace(/^[-*•]\s*/, '').trim())
     .filter(Boolean)
     .slice(0, 4);
-  const busy = phase === 'downloading' || phase === 'installing';
+  const busy = phase === 'downloading' || phase === 'verifying' || phase === 'installing';
 
   return (
     <Modal visible={!!update} transparent animationType="none" onRequestClose={busy ? () => {} : close}>
@@ -137,16 +139,18 @@ export function UpdatePrompt({ update, onClose }: Props) {
               </View>
             )}
 
-            {phase === 'downloading' && (
+            {(phase === 'downloading' || phase === 'verifying') && (
               <View style={styles.progressBlock}>
                 <View style={styles.progressText}>
-                  <Text style={styles.progressLabel}>DOWNLOADING & VERIFYING...</Text>
+                  <Text style={styles.progressLabel}>
+                    {phase === 'verifying' ? 'VERIFYING INTEGRITY...' : 'DOWNLOADING UPDATE...'}
+                  </Text>
                   <Text style={styles.progressValue}>{Math.round(share * 100)}%</Text>
                 </View>
                 <View style={styles.track}>
                   <View style={[styles.fill, { width: `${Math.max(2, share * 100)}%` }]} />
                 </View>
-                {total ? (
+                {total > 0 ? (
                   <Text style={styles.hint}>
                     {(bytes.written / MB).toFixed(1)} / {(total / MB).toFixed(0)} MB
                   </Text>
@@ -178,7 +182,7 @@ export function UpdatePrompt({ update, onClose }: Props) {
                     <Text style={styles.btnPrimaryText}>DONE</Text>
                   </Pressable>
                 </>
-              ) : phase === 'downloading' ? null : (
+              ) : phase === 'downloading' || phase === 'verifying' ? null : (
                 <>
                   <Pressable onPress={close} style={({ pressed }) => [styles.btnQuiet, pressed && { opacity: 0.7 }]}>
                     <Text style={styles.btnQuietText}>LATER</Text>
