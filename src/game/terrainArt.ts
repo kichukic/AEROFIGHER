@@ -1,9 +1,11 @@
 import {
+  createPicture,
   PaintStyle,
   SkCanvas,
   SkFont,
   Skia,
   SkPaint,
+  SkPicture,
   StrokeCap,
   matchFont,
 } from '@shopify/react-native-skia';
@@ -72,6 +74,42 @@ function lcg(seed: number) {
 
 /** Precomputed deterministic terrain for each map. */
 const terrainCache: Record<string, TerrainData> = {};
+const groundPicCache: Record<string, SkPicture> = {};
+const treesPicCache: Record<string, SkPicture> = {};
+
+const ALWAYS_VISIBLE = () => true;
+
+/**
+ * Cached static SkPicture of all ground fields, roads, naval platforms, and runways.
+ * Eliminates ~400+ JS->Skia draw calls per frame.
+ */
+export function getGroundPicture(mapId: MapId, arenaW: number, arenaH: number, palette: MapPalette): SkPicture {
+  const key = `${mapId}_${arenaW}_${arenaH}`;
+  if (!groundPicCache[key]) {
+    const terrain = getTerrain(mapId, arenaW, arenaH);
+    groundPicCache[key] = createPicture(
+      (canvas) => drawGroundTerrain(canvas, terrain, ALWAYS_VISIBLE, palette, mapId),
+      { width: arenaW, height: arenaH },
+    );
+  }
+  return groundPicCache[key];
+}
+
+/**
+ * Cached static SkPicture of all trees and foliage shadows.
+ * Eliminates ~1,500+ JS->Skia draw calls per frame.
+ */
+export function getTreesPicture(mapId: MapId, arenaW: number, arenaH: number): SkPicture {
+  const key = `${mapId}_${arenaW}_${arenaH}`;
+  if (!treesPicCache[key]) {
+    const terrain = getTerrain(mapId, arenaW, arenaH);
+    treesPicCache[key] = createPicture(
+      (canvas) => drawTrees(canvas, terrain.trees, ALWAYS_VISIBLE, mapId),
+      { width: arenaW, height: arenaH },
+    );
+  }
+  return treesPicCache[key];
+}
 
 export function getTerrain(mapId: MapId, arenaW: number, arenaH: number): TerrainData {
   const key = `${mapId}_${arenaW}_${arenaH}`;

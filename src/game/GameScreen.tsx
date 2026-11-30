@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Canvas, createPicture, Picture, SkPicture } from '@shopify/react-native-skia';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -15,6 +15,19 @@ import { findAutoFireTarget, findLockTarget } from '../sim/world';
 const MemoHud = memo(Hud);
 const MemoControls = memo(Controls);
 
+interface GameCanvasHandle {
+  setPicture: (pic: SkPicture) => void;
+}
+
+/** Isolated canvas wrapper so 60fps picture updates never re-render GameScreen, Hud, or Controls. */
+const GameCanvas = memo(
+  forwardRef<GameCanvasHandle>(function GameCanvas(_props, ref) {
+    const [picture, setPicture] = useState<SkPicture | null>(null);
+    useImperativeHandle(ref, () => ({ setPicture }), []);
+    return <Canvas style={StyleSheet.absoluteFill}>{picture ? <Picture picture={picture} /> : null}</Canvas>;
+  }),
+);
+
 const END_DELAY = 2.5;
 
 export function GameScreen() {
@@ -25,7 +38,7 @@ export function GameScreen() {
   const orientation = useApp((s) => s.orientation);
   const inputRef = useRef<Input>(IDLE_INPUT);
   const { width, height } = useWindowDimensions();
-  const [picture, setPicture] = useState<SkPicture | null>(null);
+  const canvasRef = useRef<GameCanvasHandle | null>(null);
   const [hudTick, setHudTick] = useState(0);
   const [feedView, setFeedView] = useState<KillFeedItem[]>([]);
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -56,6 +69,7 @@ export function GameScreen() {
     let lastHp = -1;
     const cam = { x: session.world.config.arenaW / 2, y: session.world.config.arenaH / 2 };
     let last = performance.now();
+    let lastDraw = 0;
     let raf = 0;
     let hudAcc = 0;
     let endTimer = -1;
@@ -164,7 +178,11 @@ export function GameScreen() {
       const view = shake > 0 ? { x: cam.x + (Math.random() - 0.5) * shake * 2, y: cam.y + (Math.random() - 0.5) * shake * 2 } : cam;
 
       const { width: vw, height: vh } = size.current;
-      setPicture(createPicture((c) => drawFrame(c, session, fx, view, vw, vh, time), { width: vw, height: vh }));
+      // Pace canvas picture generation to ~60Hz so 120Hz displays never starve the JS thread or touch events.
+      if (now - lastDraw >= 14.5) {
+        lastDraw = now;
+        canvasRef.current?.setPicture(createPicture((c) => drawFrame(c, session, fx, view, vw, vh, time), { width: vw, height: vh }));
+      }
 
       hudAcc += dt;
       if (hudAcc > 0.1) {
@@ -211,7 +229,7 @@ export function GameScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: '#050c18' }}>
-      <Canvas style={StyleSheet.absoluteFill}>{picture ? <Picture picture={picture} /> : null}</Canvas>
+      <GameCanvas ref={canvasRef} />
       <MemoHud session={session} feed={feedView} tick={hudTick} accolade={accolade} />
       {!session.world.ended ? (
         <MemoControls

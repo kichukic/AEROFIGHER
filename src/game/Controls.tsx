@@ -100,7 +100,11 @@ export function Controls({
     special: false,
   });
 
-  const redraw = () => {
+  const lastRedraw = useRef(0);
+  const redraw = (force = false) => {
+    const now = performance.now();
+    if (!force && now - lastRedraw.current < 16) return;
+    lastRedraw.current = now;
     const s = state.current;
     setView({
       active: s.stickId !== null,
@@ -236,7 +240,7 @@ export function Controls({
       }
     }
     emit();
-    redraw();
+    redraw(true);
   };
 
   const onMove = (e: GestureResponderEvent) => {
@@ -356,7 +360,7 @@ export function Controls({
       s.knob = { x: defaultBase.x, y: defaultBase.y };
     }
     emit();
-    redraw();
+    redraw(true);
   };
 
   return (
