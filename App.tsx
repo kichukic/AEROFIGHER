@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { BackHandler, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -12,12 +12,18 @@ import { ResultsScreen } from './src/screens/ResultsScreen';
 import { GameScreen } from './src/game/GameScreen';
 import { theme } from './src/screens/ui';
 import { initAudio } from './src/game/audio';
+import { checkForUpdate, type Update } from './src/api/updates';
+import { UpdatePrompt } from './src/screens/UpdatePrompt';
 
 export default function App() {
   const screen = useApp((s) => s.screen);
+  const [update, setUpdate] = useState<Update | null>(null);
 
   useEffect(() => {
     initAudio().catch(() => {});
+    checkForUpdate().then((u) => {
+      if (u) setUpdate(u);
+    }).catch(() => {});
     // Strictly lock orientation based on user choice, completely ignoring sensor
     const target = useApp.getState().orientation;
     ScreenOrientation.lockAsync(
@@ -42,13 +48,14 @@ export default function App() {
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <StatusBar hidden />
-      {screen === 'home' && <HomeScreen />}
+      {screen === 'home' && <HomeScreen onCheckUpdate={() => checkForUpdate(true).then((u) => { if (u) setUpdate(u); }).catch(() => {})} />}
       {screen === 'solo' && <SoloScreen />}
       {screen === 'hostLobby' && <HostLobbyScreen />}
       {screen === 'join' && <JoinScreen />}
       {screen === 'clientLobby' && <ClientLobbyScreen />}
       {screen === 'game' && <GameScreen />}
       {screen === 'results' && <ResultsScreen />}
+      <UpdatePrompt update={update} onClose={() => setUpdate(null)} />
     </View>
   );
 }

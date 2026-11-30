@@ -18,7 +18,7 @@ function randomCallsign(): string {
   return `${name}-${num}`;
 }
 
-export function HomeScreen() {
+export function HomeScreen({ onCheckUpdate }: { onCheckUpdate?: () => void } = {}) {
   const name = useApp((s) => s.playerName);
   const planeType = useApp((s) => s.planeType);
   const error = useApp((s) => s.error);
@@ -97,6 +97,15 @@ export function HomeScreen() {
                 >
                   <Text style={styles.pillBtnTextDim}>GUIDE</Text>
                 </Pressable>
+
+                {onCheckUpdate ? (
+                  <Pressable
+                    onPress={onCheckUpdate}
+                    style={({ pressed }) => [styles.pillBtn, styles.pillBtnDim, pressed && { opacity: 0.7 }]}
+                  >
+                    <Text style={styles.pillBtnTextDim}>UPD</Text>
+                  </Pressable>
+                ) : null}
               </View>
             </View>
 
