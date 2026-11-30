@@ -86,12 +86,13 @@ function rasterizeToImage(
   scale: number,
   drawFn: (canvas: SkCanvas) => void,
 ): SkImage | null {
-  const surface = Skia.Surface.MakeOffscreen(
+  const surface = Skia.Surface.Make(
     Math.max(1, Math.round(width * scale)),
     Math.max(1, Math.round(height * scale)),
   );
   if (!surface) return null;
   const c = surface.getCanvas();
+  c.clear(Skia.Color('transparent'));
   c.save();
   c.scale(scale, scale);
   drawFn(c);

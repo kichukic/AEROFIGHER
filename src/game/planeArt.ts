@@ -393,11 +393,12 @@ function drawStaticAirframe(canvas: SkCanvas, type: PlaneType, color: string): v
 function getPlaneSprite(type: PlaneType, color: string): SkImage | null {
   const key = `${type}_${color}`;
   if (!(key in planeSpriteCache)) {
-    const surface = Skia.Surface.MakeOffscreen(SPRITE_PX, SPRITE_PX);
+    const surface = Skia.Surface.Make(SPRITE_PX, SPRITE_PX);
     if (!surface) {
       planeSpriteCache[key] = null;
     } else {
       const sc = surface.getCanvas();
+      sc.clear(Skia.Color('transparent'));
       const pxPerUnit = SPRITE_PX / (SPRITE_HALF_UNITS * 2);
       sc.save();
       sc.translate(SPRITE_PX / 2, SPRITE_PX / 2);
