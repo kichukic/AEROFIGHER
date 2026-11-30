@@ -5,7 +5,7 @@ import { MAPS, MapPalette } from '../sim/maps';
 import { findAutoFireTarget, findLockTarget, FLAG_RADIUS } from '../sim/world';
 import { GameSession } from './session';
 import { drawPlane, drawPlaneShadow } from './planeArt';
-import { getGroundPicture, getTerrain, getTreesPicture } from './terrainArt';
+import { drawCachedGround, drawCachedTrees, getTerrain } from './terrainArt';
 
 // ---------- Palette (Sky Force Reloaded Cinematic Sci-Fi Theme) ----------
 export const COLORS = {
@@ -1036,9 +1036,9 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
   const visible = (x: number, y: number, pad: number) =>
     Math.abs(x - cam.x) < wvw / 2 + pad && Math.abs(y - cam.y) < wvh / 2 + pad;
 
-  // 2D Ground: Cached static SkPicture (patchwork fields, roads, runway, hangars, carriers)
+  // 2D Ground: Pre-rasterized GPU texture (1 draw call; viewport-culled fallback)
   const terrain = getTerrain(w.config.map, arenaW, arenaH);
-  canvas.drawPicture(getGroundPicture(w.config.map, arenaW, arenaH, mapDef.palette));
+  drawCachedGround(canvas, w.config.map, arenaW, arenaH, mapDef.palette, visible);
 
   // Animated Ocean Shimmering Wave Glints
   if (w.config.map === 'ocean') {
@@ -1061,8 +1061,8 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
   // Persistent scorched ground impact craters and splash waves
   drawGroundCraters(canvas, fx.craters, visible, c, w.config.map);
 
-  // 2D Trees & Forest groves (cached static SkPicture)
-  canvas.drawPicture(getTreesPicture(w.config.map, arenaW, arenaH));
+  // 2D Trees & Forest groves (pre-rasterized GPU texture)
+  drawCachedTrees(canvas, w.config.map, arenaW, arenaH, visible);
 
   // Soft atmospheric cloud shadows projected onto the ground terrain
   drawCloudGroundShadows(canvas, w.clouds, visible, fx, c);

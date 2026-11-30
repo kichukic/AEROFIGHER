@@ -1,6 +1,7 @@
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Canvas, createPicture, Picture, SkPicture } from '@shopify/react-native-skia';
+import { useSharedValue } from 'react-native-reanimated';
 import { useKeepAwake } from 'expo-keep-awake';
 import { finishMatch, leaveToHome, setOrientation, useApp } from '../store/app';
 import { GameEvent, IDLE_INPUT, Input } from '../sim/types';
@@ -19,12 +20,26 @@ interface GameCanvasHandle {
   setPicture: (pic: SkPicture) => void;
 }
 
-/** Isolated canvas wrapper so 60fps picture updates never re-render GameScreen, Hud, or Controls. */
+const EMPTY_PICTURE = createPicture(() => {}, { width: 1, height: 1 });
+
+/** Isolated canvas wrapper driving Skia Picture via Reanimated SharedValue (zero React re-renders per frame). */
 const GameCanvas = memo(
   forwardRef<GameCanvasHandle>(function GameCanvas(_props, ref) {
-    const [picture, setPicture] = useState<SkPicture | null>(null);
-    useImperativeHandle(ref, () => ({ setPicture }), []);
-    return <Canvas style={StyleSheet.absoluteFill}>{picture ? <Picture picture={picture} /> : null}</Canvas>;
+    const picture = useSharedValue<SkPicture>(EMPTY_PICTURE);
+    useImperativeHandle(
+      ref,
+      () => ({
+        setPicture: (pic: SkPicture) => {
+          picture.value = pic;
+        },
+      }),
+      [picture],
+    );
+    return (
+      <Canvas style={StyleSheet.absoluteFill}>
+        <Picture picture={picture} />
+      </Canvas>
+    );
   }),
 );
 
@@ -69,7 +84,6 @@ export function GameScreen() {
     let lastHp = -1;
     const cam = { x: session.world.config.arenaW / 2, y: session.world.config.arenaH / 2 };
     let last = performance.now();
-    let lastDraw = 0;
     let raf = 0;
     let hudAcc = 0;
     let endTimer = -1;
@@ -178,11 +192,7 @@ export function GameScreen() {
       const view = shake > 0 ? { x: cam.x + (Math.random() - 0.5) * shake * 2, y: cam.y + (Math.random() - 0.5) * shake * 2 } : cam;
 
       const { width: vw, height: vh } = size.current;
-      // Pace canvas picture generation to ~60Hz so 120Hz displays never starve the JS thread or touch events.
-      if (now - lastDraw >= 14.5) {
-        lastDraw = now;
-        canvasRef.current?.setPicture(createPicture((c) => drawFrame(c, session, fx, view, vw, vh, time), { width: vw, height: vh }));
-      }
+      canvasRef.current?.setPicture(createPicture((c) => drawFrame(c, session, fx, view, vw, vh, time), { width: vw, height: vh }));
 
       hudAcc += dt;
       if (hudAcc > 0.1) {

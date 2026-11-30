@@ -1,5 +1,5 @@
 import {
-  ClipOp, PaintStyle, Skia, SkCanvas, SkPaint, SkPath, SkRect, StrokeCap, StrokeJoin, TileMode,
+  ClipOp, PaintStyle, Skia, SkCanvas, SkImage, SkPaint, SkPath, SkRect, StrokeCap, StrokeJoin, TileMode,
 } from '@shopify/react-native-skia';
 import { PlaneType } from '../sim/types';
 
@@ -318,33 +318,18 @@ export function drawPlaneShadow(canvas: SkCanvas, type: PlaneType, x: number, y:
   canvas.restore();
 }
 
-/** Draw a plane. `throttle` (0..1) drives the jet flame; `time` animates propellers and flicker. */
-export function drawPlane(
-  canvas: SkCanvas, type: PlaneType, x: number, y: number, angle: number, scale: number,
-  color: string, throttle: number, time: number, bank: number = 0, isHit: boolean = false,
-) {
+const SPRITE_PX = 144;
+const SPRITE_HALF_UNITS = 1.5;
+const SPRITE_SRC_RECT = Skia.XYWHRect(0, 0, SPRITE_PX, SPRITE_PX);
+const SPRITE_DST_RECT = Skia.XYWHRect(-SPRITE_HALF_UNITS, -SPRITE_HALF_UNITS, SPRITE_HALF_UNITS * 2, SPRITE_HALF_UNITS * 2);
+const spritePaint = Skia.Paint();
+const planeSpriteCache: Record<string, SkImage | null> = {};
+
+function drawStaticAirframe(canvas: SkCanvas, type: PlaneType, color: string): void {
   const t = paintsFor(type);
   const d = t.d;
   const c = getCommon();
   const acc = accentFor(color);
-
-  canvas.save();
-  canvas.translate(x, y);
-  canvas.rotate((angle * 180) / Math.PI, 0, 0);
-  const bankFactor = 1 - Math.abs(bank) * 0.28;
-  canvas.scale(scale, scale * bankFactor);
-
-  // Jet flame behind everything (using cached unit paths, zero per-frame SVG parsing).
-  const flicker = 0.85 + Math.sin(time * 45 + x) * 0.15;
-  for (const [jx, jy] of d.jets) {
-    const len = (0.3 + throttle * 0.6) * flicker;
-    canvas.save();
-    canvas.translate(jx, jy);
-    canvas.scale(len, 1);
-    canvas.drawPath(c.flameOuterPath, c.flameOuter);
-    canvas.drawPath(c.flameInnerPath, c.flameInner);
-    canvas.restore();
-  }
 
   // 1) Thick cartoon outline around the whole silhouette.
   canvas.drawPath(d.silhouette, c.outline);
@@ -403,6 +388,64 @@ export function drawPlane(
 
   // 8) Jet nozzles.
   for (const [jx, jy] of d.jets) canvas.drawOval(R(jx - 0.06, jy - 0.1, 0.1, 0.2), c.nozzle);
+}
+
+function getPlaneSprite(type: PlaneType, color: string): SkImage | null {
+  const key = `${type}_${color}`;
+  if (!(key in planeSpriteCache)) {
+    const surface = Skia.Surface.MakeOffscreen(SPRITE_PX, SPRITE_PX);
+    if (!surface) {
+      planeSpriteCache[key] = null;
+    } else {
+      const sc = surface.getCanvas();
+      const pxPerUnit = SPRITE_PX / (SPRITE_HALF_UNITS * 2);
+      sc.save();
+      sc.translate(SPRITE_PX / 2, SPRITE_PX / 2);
+      sc.scale(pxPerUnit, pxPerUnit);
+      drawStaticAirframe(sc, type, color);
+      sc.restore();
+      surface.flush();
+      planeSpriteCache[key] = surface.makeImageSnapshot();
+    }
+  }
+  return planeSpriteCache[key];
+}
+
+/** Draw a plane. `throttle` (0..1) drives the jet flame; `time` animates propellers and flicker. */
+export function drawPlane(
+  canvas: SkCanvas, type: PlaneType, x: number, y: number, angle: number, scale: number,
+  color: string, throttle: number, time: number, bank: number = 0, isHit: boolean = false,
+) {
+  const t = paintsFor(type);
+  const d = t.d;
+  const c = getCommon();
+  const acc = accentFor(color);
+
+  canvas.save();
+  canvas.translate(x, y);
+  canvas.rotate((angle * 180) / Math.PI, 0, 0);
+  const bankFactor = 1 - Math.abs(bank) * 0.28;
+  canvas.scale(scale, scale * bankFactor);
+
+  // Jet flame behind everything (using cached unit paths, zero per-frame SVG parsing).
+  const flicker = 0.85 + Math.sin(time * 45 + x) * 0.15;
+  for (const [jx, jy] of d.jets) {
+    const len = (0.3 + throttle * 0.6) * flicker;
+    canvas.save();
+    canvas.translate(jx, jy);
+    canvas.scale(len, 1);
+    canvas.drawPath(c.flameOuterPath, c.flameOuter);
+    canvas.drawPath(c.flameInnerPath, c.flameInner);
+    canvas.restore();
+  }
+
+  // Static airframe sprite (pre-rendered offscreen; eliminates 4 clipPaths + ~25 draws per plane)
+  const sprite = getPlaneSprite(type, color);
+  if (sprite) {
+    canvas.drawImageRect(sprite, SPRITE_SRC_RECT, SPRITE_DST_RECT, spritePaint, true);
+  } else {
+    drawStaticAirframe(canvas, type, color);
+  }
 
   // 9) Sky Force Wingtip Navigation Strobes (Cyan on starboard, Red on port)
   const strobe = Math.floor(time * 5) % 2 === 0;

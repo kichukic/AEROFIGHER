@@ -1,11 +1,10 @@
 import {
-  createPicture,
   PaintStyle,
   SkCanvas,
   SkFont,
   Skia,
+  SkImage,
   SkPaint,
-  SkPicture,
   StrokeCap,
   matchFont,
 } from '@shopify/react-native-skia';
@@ -72,43 +71,99 @@ function lcg(seed: number) {
   };
 }
 
-/** Precomputed deterministic terrain for each map. */
+/** Precomputed deterministic terrain and rasterized texture caches for each map. */
 const terrainCache: Record<string, TerrainData> = {};
-const groundPicCache: Record<string, SkPicture> = {};
-const treesPicCache: Record<string, SkPicture> = {};
+const groundImgCache: Record<string, SkImage | null> = {};
+const treesImgCache: Record<string, SkImage | null> = {};
+const cachedImagePaint = Skia.Paint();
+const TERRAIN_RASTER_SCALE = 0.5;
 
 const ALWAYS_VISIBLE = () => true;
 
-/**
- * Cached static SkPicture of all ground fields, roads, naval platforms, and runways.
- * Eliminates ~400+ JS->Skia draw calls per frame.
- */
-export function getGroundPicture(mapId: MapId, arenaW: number, arenaH: number, palette: MapPalette): SkPicture {
-  const key = `${mapId}_${arenaW}_${arenaH}`;
-  if (!groundPicCache[key]) {
-    const terrain = getTerrain(mapId, arenaW, arenaH);
-    groundPicCache[key] = createPicture(
-      (canvas) => drawGroundTerrain(canvas, terrain, ALWAYS_VISIBLE, palette, mapId),
-      { width: arenaW, height: arenaH },
-    );
-  }
-  return groundPicCache[key];
+function rasterizeToImage(
+  width: number,
+  height: number,
+  scale: number,
+  drawFn: (canvas: SkCanvas) => void,
+): SkImage | null {
+  const surface = Skia.Surface.MakeOffscreen(
+    Math.max(1, Math.round(width * scale)),
+    Math.max(1, Math.round(height * scale)),
+  );
+  if (!surface) return null;
+  const c = surface.getCanvas();
+  c.save();
+  c.scale(scale, scale);
+  drawFn(c);
+  c.restore();
+  surface.flush();
+  return surface.makeImageSnapshot();
 }
 
 /**
- * Cached static SkPicture of all trees and foliage shadows.
- * Eliminates ~1,500+ JS->Skia draw calls per frame.
+ * Draws the static ground fields, roads, naval platforms, and runways from a
+ * pre-rasterized GPU texture (1 draw call), falling back to viewport-culled
+ * vector drawing if offscreen surfaces are unavailable.
  */
-export function getTreesPicture(mapId: MapId, arenaW: number, arenaH: number): SkPicture {
+export function drawCachedGround(
+  canvas: SkCanvas,
+  mapId: MapId,
+  arenaW: number,
+  arenaH: number,
+  palette: MapPalette,
+  visible: (x: number, y: number, pad: number) => boolean,
+): void {
   const key = `${mapId}_${arenaW}_${arenaH}`;
-  if (!treesPicCache[key]) {
-    const terrain = getTerrain(mapId, arenaW, arenaH);
-    treesPicCache[key] = createPicture(
-      (canvas) => drawTrees(canvas, terrain.trees, ALWAYS_VISIBLE, mapId),
-      { width: arenaW, height: arenaH },
+  const terrain = getTerrain(mapId, arenaW, arenaH);
+  if (!(key in groundImgCache)) {
+    groundImgCache[key] = rasterizeToImage(arenaW, arenaH, TERRAIN_RASTER_SCALE, (c) =>
+      drawGroundTerrain(c, terrain, ALWAYS_VISIBLE, palette, mapId),
     );
   }
-  return treesPicCache[key];
+  const img = groundImgCache[key];
+  if (img) {
+    canvas.drawImageRect(
+      img,
+      Skia.XYWHRect(0, 0, img.width(), img.height()),
+      Skia.XYWHRect(0, 0, arenaW, arenaH),
+      cachedImagePaint,
+      true,
+    );
+  } else {
+    drawGroundTerrain(canvas, terrain, visible, palette, mapId);
+  }
+}
+
+/**
+ * Draws all trees and foliage shadows from a pre-rasterized GPU texture (1 draw call),
+ * falling back to viewport-culled vector drawing if offscreen surfaces are unavailable.
+ */
+export function drawCachedTrees(
+  canvas: SkCanvas,
+  mapId: MapId,
+  arenaW: number,
+  arenaH: number,
+  visible: (x: number, y: number, pad: number) => boolean,
+): void {
+  const key = `${mapId}_${arenaW}_${arenaH}`;
+  const terrain = getTerrain(mapId, arenaW, arenaH);
+  if (!(key in treesImgCache)) {
+    treesImgCache[key] = rasterizeToImage(arenaW, arenaH, TERRAIN_RASTER_SCALE, (c) =>
+      drawTrees(c, terrain.trees, ALWAYS_VISIBLE, mapId),
+    );
+  }
+  const img = treesImgCache[key];
+  if (img) {
+    canvas.drawImageRect(
+      img,
+      Skia.XYWHRect(0, 0, img.width(), img.height()),
+      Skia.XYWHRect(0, 0, arenaW, arenaH),
+      cachedImagePaint,
+      true,
+    );
+  } else {
+    drawTrees(canvas, terrain.trees, visible, mapId);
+  }
 }
 
 export function getTerrain(mapId: MapId, arenaW: number, arenaH: number): TerrainData {
