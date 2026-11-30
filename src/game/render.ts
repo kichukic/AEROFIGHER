@@ -83,6 +83,7 @@ let cache: {
   rockPoly: SkPath;
   rockRidge: SkPath;
   machCone: SkPath;
+  enemyMark: SkPath;
   fill: Record<string, SkPaint>;
   outline: SkPaint;
   font: SkFont;
@@ -238,6 +239,7 @@ function getCache() {
     ]),
     // Supersonic Mach shockwave cone
     machCone: Skia.Path.MakeFromSVGString('M 1.6 0 L -0.9 -1.5 L -0.75 -1.5 L 1.75 0 L -0.75 1.5 L -0.9 1.5 Z')!,
+    enemyMark: Skia.Path.MakeFromSVGString('M -6 -6 L 6 -6 L 0 4 Z')!,
     fill: {},
     outline: paint('#1b1b2f', 0.12),
     font,
@@ -392,7 +394,14 @@ export class FxSystem {
   private smokeTimer = 0;
   private wakeDropTimer = 0;
 
-  getCloudDisplacement(wx: number, wy: number, lobeR: number): [number, number] {
+  private readonly dispOut = { x: 0, y: 0 };
+
+  getCloudDisplacement(wx: number, wy: number, lobeR: number): { x: number; y: number } {
+    if (this.wakes.length === 0) {
+      this.dispOut.x = 0;
+      this.dispOut.y = 0;
+      return this.dispOut;
+    }
     let dispX = 0;
     let dispY = 0;
     for (let i = 0; i < this.wakes.length; i++) {
@@ -420,9 +429,9 @@ export class FxSystem {
         dispY += wk.perpY * sign * latPush;
       }
     }
-    dispX = Math.max(-16, Math.min(16, dispX));
-    dispY = Math.max(-16, Math.min(16, dispY));
-    return [dispX, dispY];
+    this.dispOut.x = Math.max(-16, Math.min(16, dispX));
+    this.dispOut.y = Math.max(-16, Math.min(16, dispY));
+    return this.dispOut;
   }
 
   push(events: GameEvent[], myId?: string) {
@@ -876,8 +885,8 @@ function drawCloudGroundShadows(
     for (const lobe of mesh.baseLobes) {
       const origX = cl.x + lobe.ox;
       const origY = cl.y + lobe.oy;
-      const [dispX, dispY] = fx.getCloudDisplacement(origX, origY, lobe.r);
-      canvas.drawCircle(sx + lobe.ox + dispX, sy + lobe.oy + dispY, lobe.r, pShadow);
+      const disp = fx.getCloudDisplacement(origX, origY, lobe.r);
+      canvas.drawCircle(sx + lobe.ox + disp.x, sy + lobe.oy + disp.y, lobe.r, pShadow);
     }
   }
 }
@@ -901,24 +910,24 @@ function drawVolumetricClouds(
     for (const lobe of mesh.baseLobes) {
       const origX = cl.x + lobe.ox;
       const origY = cl.y + lobe.oy;
-      const [dispX, dispY] = fx.getCloudDisplacement(origX, origY, lobe.r);
-      canvas.drawCircle(origX + dispX, origY + dispY + lobe.r * 0.12, lobe.r * 1.02, pShade);
+      const disp = fx.getCloudDisplacement(origX, origY, lobe.r);
+      canvas.drawCircle(origX + disp.x, origY + disp.y + lobe.r * 0.12, lobe.r * 1.02, pShade);
     }
 
     // 2) Main billowy body layer (luminous soft white cumulus mass)
     for (const lobe of mesh.baseLobes) {
       const origX = cl.x + lobe.ox;
       const origY = cl.y + lobe.oy;
-      const [dispX, dispY] = fx.getCloudDisplacement(origX, origY, lobe.r);
-      canvas.drawCircle(origX + dispX, origY + dispY, lobe.r, pBody);
+      const disp = fx.getCloudDisplacement(origX, origY, lobe.r);
+      canvas.drawCircle(origX + disp.x, origY + disp.y, lobe.r, pBody);
     }
 
     // 3) Sunlit crest mounds (pure bright white sun highlights facing top-left)
     for (const lobe of mesh.crestLobes) {
       const origX = cl.x + lobe.ox;
       const origY = cl.y + lobe.oy;
-      const [dispX, dispY] = fx.getCloudDisplacement(origX, origY, lobe.r);
-      canvas.drawCircle(origX + dispX, origY + dispY, lobe.r, pCrest);
+      const disp = fx.getCloudDisplacement(origX, origY, lobe.r);
+      canvas.drawCircle(origX + disp.x, origY + disp.y, lobe.r, pCrest);
     }
   }
 }
@@ -1537,6 +1546,18 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       const tw = c.smallFont.measureText(p.name).width;
       canvas.drawText(p.name, pose.x - tw / 2 + 1, pose.y - st.radius - 19, c.p.textShadow, c.smallFont);
       canvas.drawText(p.name, pose.x - tw / 2, pose.y - st.radius - 20, c.p.text, c.smallFont);
+
+      const myTeam = w.planes.find((q) => q.id === s.myId)?.team;
+      const isEnemy = !isTeamMode(w.config.mode) || myTeam === undefined || p.team !== myTeam;
+      if (isEnemy) {
+        const markY = pose.y - st.radius - (aceId && p.id === aceId ? 44 : 34);
+        canvas.save();
+        canvas.translate(pose.x, markY);
+        canvas.drawPath(c.enemyMark, c.p.textShadow);
+        canvas.translate(0, -1);
+        canvas.drawPath(c.enemyMark, c.p.hpLow);
+        canvas.restore();
+      }
     }
   }
 

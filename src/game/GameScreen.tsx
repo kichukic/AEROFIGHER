@@ -6,14 +6,42 @@ import { finishMatch, leaveToHome, setOrientation, useApp } from '../store/app';
 import { GameEvent, IDLE_INPUT, Input } from '../sim/types';
 import { SPECIALS } from '../sim/planes';
 import { Controls } from './Controls';
-import { Hud, KillFeedItem } from './Hud';
-import { drawFrame, FxSystem } from './render';
+import { AccoladeItem, Hud, KillFeedItem } from './Hud';
+import { drawFrame, FxSystem, planeColor } from './render';
+import { warmPlaneSprite } from './planeArt';
+import { warmTerrainCache } from './terrainArt';
+import { MAPS } from '../sim/maps';
+import { GameSession } from './session';
 import { startBgm, stopBgm } from './audio';
 import { Feedback } from './feedback';
 import { findAutoFireTarget, findLockTarget } from '../sim/world';
 
-const MemoHud = memo(Hud);
 const MemoControls = memo(Controls);
+
+interface HudHandle {
+  update: (feed: KillFeedItem[], accolade: AccoladeItem | null) => void;
+}
+
+/** Isolated HUD wrapper so 10Hz HUD/feed updates never re-render GameScreen or Controls. */
+const HudContainer = memo(
+  forwardRef<HudHandle, { session: GameSession }>(function HudContainer({ session }, ref) {
+    const [tick, setTick] = useState(0);
+    const [feed, setFeed] = useState<KillFeedItem[]>([]);
+    const [accolade, setAccolade] = useState<AccoladeItem | null>(null);
+    useImperativeHandle(
+      ref,
+      () => ({
+        update: (nextFeed: KillFeedItem[], nextAccolade: AccoladeItem | null) => {
+          setFeed(nextFeed);
+          setAccolade(nextAccolade);
+          setTick((n) => (n + 1) % 1e6);
+        },
+      }),
+      [],
+    );
+    return <Hud session={session} feed={feed} tick={tick} accolade={accolade} />;
+  }),
+);
 
 interface GameCanvasHandle {
   setPicture: (pic: SkPicture) => void;
@@ -39,14 +67,13 @@ export function GameScreen() {
   const inputRef = useRef<Input>(IDLE_INPUT);
   const { width, height } = useWindowDimensions();
   const canvasRef = useRef<GameCanvasHandle | null>(null);
-  const [hudTick, setHudTick] = useState(0);
-  const [feedView, setFeedView] = useState<KillFeedItem[]>([]);
+  const hudRef = useRef<HudHandle | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [editControls, setEditControls] = useState(false);
   const [autoFire, setAutoFire] = useState(true);
   const [autoFiring, setAutoFiring] = useState(false);
-  const [hasMissileLock, setHasMissileLock] = useState(false);
-  const [accolade, setAccolade] = useState<{ title: string; subtitle?: string; color?: string } | null>(null);
+  const [ctrlState, setCtrlState] = useState({ missiles: 0, specialCdTenths: 0, hasMissileLock: false, ended: false });
+  const accoladeRef = useRef<AccoladeItem | null>(null);
   const accoladeTimer = useRef<any>(null);
   const autoFireRef = useRef(true);
   const autoFiringRef = useRef(false);
@@ -63,6 +90,11 @@ export function GameScreen() {
     if (!session) return;
     if (sound) startBgm(0.2);
     else stopBgm();
+    const { config, planes } = session.world;
+    warmTerrainCache(config.map, config.arenaW, config.arenaH, MAPS[config.map].palette);
+    for (const p of planes) {
+      warmPlaneSprite(p.type, planeColor(session.world, p, session.myId));
+    }
     const fx = new FxSystem();
     const feedback = new Feedback(session, { sound, vibration });
     let shake = 0;
@@ -99,8 +131,10 @@ export function GameScreen() {
         }
         if (e.t === 'accolade' && e.id === session.myId) {
           if (accoladeTimer.current) clearTimeout(accoladeTimer.current);
-          setAccolade({ title: e.title, subtitle: e.subtitle, color: e.color });
-          accoladeTimer.current = setTimeout(() => setAccolade(null), 2500);
+          accoladeRef.current = { title: e.title, subtitle: e.subtitle, color: e.color };
+          accoladeTimer.current = setTimeout(() => {
+            accoladeRef.current = null;
+          }, 2500);
           shake = Math.max(shake, 14);
         }
         if (e.t === 'flag' && e.action !== 'drop') {
@@ -183,9 +217,20 @@ export function GameScreen() {
       if (hudAcc > 0.1) {
         hudAcc = 0;
         feed.current = feed.current.filter((f) => time - f.at < 6);
-        setHudTick((n) => (n + 1) % 1e6);
-        setFeedView(feed.current);
-        setHasMissileLock(Boolean(me && me.alive && me.missiles > 0 && findLockTarget(session.world, me) !== null));
+        hudRef.current?.update(feed.current, accoladeRef.current);
+
+        const nextMissiles = me?.missiles ?? 0;
+        const nextCdTenths = Math.ceil((me?.specialCd ?? 0) * 10);
+        const nextLock = Boolean(me && me.alive && nextMissiles > 0 && findLockTarget(session.world, me) !== null);
+        const nextEnded = session.world.ended;
+        setCtrlState((prev) =>
+          prev.missiles === nextMissiles &&
+          prev.specialCdTenths === nextCdTenths &&
+          prev.hasMissileLock === nextLock &&
+          prev.ended === nextEnded
+            ? prev
+            : { missiles: nextMissiles, specialCdTenths: nextCdTenths, hasMissileLock: nextLock, ended: nextEnded },
+        );
       }
 
       if (session.world.ended) {
@@ -207,6 +252,7 @@ export function GameScreen() {
   }, [session, sound, vibration]);
 
   const onToggleAutoFire = useCallback(() => setAutoFire((v) => !v), []);
+  const onDoneEditing = useCallback(() => setEditControls(false), []);
   const onControlInput = useCallback(
     (i: Input) => {
       inputRef.current = i;
@@ -225,20 +271,20 @@ export function GameScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: '#050c18' }}>
       <GameCanvas ref={canvasRef} />
-      <MemoHud session={session} feed={feedView} tick={hudTick} accolade={accolade} />
-      {!session.world.ended ? (
+      <HudContainer ref={hudRef} session={session} />
+      {!ctrlState.ended ? (
         <MemoControls
           width={width}
           height={height}
-          missiles={me?.missiles ?? 0}
+          missiles={ctrlState.missiles}
           specialLabel={me ? SPECIALS[me.type].label : ''}
-          specialCd={me?.specialCd ?? 0}
+          specialCd={ctrlState.specialCdTenths / 10}
           specialMax={me ? SPECIALS[me.type].cooldown : 1}
           autoFire={autoFire}
           autoFiring={autoFiring}
-          hasMissileLock={hasMissileLock}
+          hasMissileLock={ctrlState.hasMissileLock}
           editMode={editControls}
-          onDoneEditing={() => setEditControls(false)}
+          onDoneEditing={onDoneEditing}
           onToggleAutoFire={onToggleAutoFire}
           onInput={onControlInput}
         />

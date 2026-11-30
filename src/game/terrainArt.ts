@@ -101,6 +101,22 @@ function rasterizeToImage(
   return surface.makeImageSnapshot();
 }
 
+/** Pre-rasterize ground & trees for a map before frame 1 so match spawn has zero hitch. */
+export function warmTerrainCache(mapId: MapId, arenaW: number, arenaH: number, palette: MapPalette): void {
+  const key = `${mapId}_${arenaW}_${arenaH}`;
+  const terrain = getTerrain(mapId, arenaW, arenaH);
+  if (!(key in groundImgCache)) {
+    groundImgCache[key] = rasterizeToImage(arenaW, arenaH, TERRAIN_RASTER_SCALE, (c) =>
+      drawGroundTerrain(c, terrain, ALWAYS_VISIBLE, palette, mapId),
+    );
+  }
+  if (!(key in treesImgCache)) {
+    treesImgCache[key] = rasterizeToImage(arenaW, arenaH, TERRAIN_RASTER_SCALE, (c) =>
+      drawTrees(c, terrain.trees, ALWAYS_VISIBLE, mapId),
+    );
+  }
+}
+
 /**
  * Draws the static ground fields, roads, naval platforms, and runways from a
  * pre-rasterized GPU texture (1 draw call), falling back to viewport-culled

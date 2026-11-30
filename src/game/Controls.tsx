@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { GestureResponderEvent, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { Input } from '../sim/types';
 import { ControlId, resetControlsLayout, setControlPos, useApp } from '../store/app';
 
@@ -80,52 +81,66 @@ export function Controls({
     input: { aim: null, throttle: 0.65, fire: false, missile: false, special: false } as Input,
   });
 
+  const bxSv = useSharedValue(defaultBase.x);
+  const bySv = useSharedValue(defaultBase.y);
+  const kxSv = useSharedValue(defaultBase.x);
+  const kySv = useSharedValue(defaultBase.y);
+  const activeSv = useSharedValue(0);
+
   const [view, setView] = useState<{
     active: boolean;
-    bx: number;
-    by: number;
-    kx: number;
-    ky: number;
     fire: boolean;
     missile: boolean;
     special: boolean;
   }>({
     active: false,
-    bx: defaultBase.x,
-    by: defaultBase.y,
-    kx: defaultBase.x,
-    ky: defaultBase.y,
     fire: false,
     missile: false,
     special: false,
   });
 
-  const lastRedraw = useRef(0);
-  const redraw = (force = false) => {
-    const now = performance.now();
-    if (!force && now - lastRedraw.current < 16) return;
-    lastRedraw.current = now;
+  const redraw = () => {
     const s = state.current;
-    setView({
-      active: s.stickId !== null,
-      bx: s.base.x,
-      by: s.base.y,
-      kx: s.knob.x,
-      ky: s.knob.y,
-      fire: s.fireIds.size > 0,
-      missile: s.missileIds.size > 0,
-      special: s.specialIds.size > 0,
-    });
+    const isActive = s.stickId !== null;
+    bxSv.value = s.base.x;
+    bySv.value = s.base.y;
+    kxSv.value = s.knob.x;
+    kySv.value = s.knob.y;
+    activeSv.value = isActive ? 1 : 0;
+
+    const fire = s.fireIds.size > 0;
+    const missile = s.missileIds.size > 0;
+    const special = s.specialIds.size > 0;
+    setView((prev) =>
+      prev.active === isActive && prev.fire === fire && prev.missile === missile && prev.special === special
+        ? prev
+        : { active: isActive, fire, missile, special },
+    );
   };
+
+  const baseAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: bxSv.value - STICK_R }, { translateY: bySv.value - STICK_R }],
+  }));
+
+  const knobAnimStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: kxSv.value - 26 },
+      { translateY: kySv.value - 26 },
+      { scale: activeSv.value ? 1.08 : 0.85 },
+    ],
+  }));
 
   // Keep joystick base anchored to new orientation default when idle
   useEffect(() => {
     if (state.current.stickId === null) {
       state.current.base = { x: defaultBase.x, y: defaultBase.y };
       state.current.knob = { x: defaultBase.x, y: defaultBase.y };
-      redraw();
+      bxSv.value = defaultBase.x;
+      bySv.value = defaultBase.y;
+      kxSv.value = defaultBase.x;
+      kySv.value = defaultBase.y;
     }
-  }, [defaultBase.x, defaultBase.y]);
+  }, [defaultBase.x, defaultBase.y, bxSv, bySv, kxSv, kySv]);
 
   // Button cluster layout (respects custom dragged positions):
   const defFire = isLandscape
@@ -240,7 +255,7 @@ export function Controls({
       }
     }
     emit();
-    redraw(true);
+    redraw();
   };
 
   const onMove = (e: GestureResponderEvent) => {
@@ -360,7 +375,7 @@ export function Controls({
       s.knob = { x: defaultBase.x, y: defaultBase.y };
     }
     emit();
-    redraw(true);
+    redraw();
   };
 
   return (
@@ -377,18 +392,19 @@ export function Controls({
       onResponderTerminate={onEnd}
     >
       {/* Dynamic Floating Flight Joystick */}
-      <View
+      <Animated.View
         pointerEvents="none"
         style={[
           styles.base,
           {
-            left: view.bx - STICK_R,
-            top: view.by - STICK_R,
+            left: 0,
+            top: 0,
             opacity: editMode ? 0.95 : view.active ? 1 : 0.45,
             borderColor: editMode ? '#ffd23f' : view.active ? '#4cc9f0' : 'rgba(255,255,255,0.3)',
             borderStyle: editMode ? 'dashed' : 'solid',
             backgroundColor: view.active ? 'rgba(76,201,240,0.12)' : 'rgba(0,0,0,0.22)',
           },
+          baseAnimStyle,
         ]}
       >
         {/* Cardinal tick marks */}
@@ -398,25 +414,25 @@ export function Controls({
         <View style={[styles.tick, { right: 3, top: STICK_R - 1, width: 7, height: 2 }]} />
         <View style={styles.centerDot} />
         {!view.active ? <Text style={styles.steerLabel}>TOUCH TO STEER</Text> : null}
-      </View>
+      </Animated.View>
 
       {/* Dynamic knob */}
-      <View
+      <Animated.View
         pointerEvents="none"
         style={[
           styles.knob,
           {
-            left: view.kx - 26,
-            top: view.ky - 26,
+            left: 0,
+            top: 0,
             opacity: view.active ? 1 : 0.5,
             borderColor: view.active ? '#4cc9f0' : 'rgba(255,255,255,0.7)',
             backgroundColor: view.active ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.55)',
-            transform: [{ scale: view.active ? 1.08 : 0.85 }],
           },
+          knobAnimStyle,
         ]}
       >
         <View style={styles.knobInner} />
-      </View>
+      </Animated.View>
       <View
         pointerEvents="none"
         style={[

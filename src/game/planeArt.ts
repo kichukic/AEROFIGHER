@@ -412,6 +412,11 @@ function getPlaneSprite(type: PlaneType, color: string): SkImage | null {
   return planeSpriteCache[key];
 }
 
+/** Pre-render a plane airframe sprite before frame 1 to avoid first-frame rasterization hitches. */
+export function warmPlaneSprite(type: PlaneType, color: string): void {
+  getPlaneSprite(type, color);
+}
+
 /** Draw a plane. `throttle` (0..1) drives the jet flame; `time` animates propellers and flicker. */
 export function drawPlane(
   canvas: SkCanvas, type: PlaneType, x: number, y: number, angle: number, scale: number,
