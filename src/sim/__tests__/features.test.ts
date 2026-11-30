@@ -436,4 +436,20 @@ describe('weapon upgrades', () => {
     step(w, { a: go({ fire: true }) });
     expect(w.bullets.length).toBe(4);
   });
+
+  test('bird strike blasts fire and slows down the plane', () => {
+    const w = createWorld(configFor('ffa', 'farmland'), two('fighter'));
+    park(w);
+    const a = w.planes[0];
+    expect(w.birds.length).toBeGreaterThan(0);
+    for (let i = 0; i < 20; i++) step(w, { a: go({ aim: 0, throttle: 1 }) });
+    const speedBefore = a.speed;
+    w.birds[0].x = a.x;
+    w.birds[0].y = a.y;
+    w.events = [];
+    step(w, { a: go({ aim: 0, throttle: 1 }) });
+    expect(w.events.some((e) => e.t === 'explode')).toBe(true);
+    expect(a.birdSlowUntil).toBeGreaterThan(w.time);
+    expect(a.speed).toBeLessThan(speedBefore * 0.7);
+  });
 });

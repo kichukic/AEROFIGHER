@@ -278,6 +278,9 @@ function getCache() {
       aimGlow: paint('#00e5ff', 0, 0.25),
       alertVignette: paint('#ff1e42', 8, 0.4),
       techBracket: paint('#00e5ff', 2, 0.4),
+      birdOutline: paint('#1e293b', 2.8),
+      birdWing: paint('#f1f5f9', 1.4),
+      birdBody: paint('#f8fafc'),
       cloudShadow: paint('rgba(0, 10, 28, 0.16)'),
       cloudShade: paint('rgba(165, 195, 225, 0.52)'),
       cloudBody: paint('rgba(255, 255, 255, 0.80)'),
@@ -1484,16 +1487,17 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
         }
       }
     }
-    // Low-HP distress smoke & engine fire trails
+    // Low-HP distress smoke & engine fire trails (or bird-strike fire/smoke slowdown)
     const bw = 40;
     const frac = Math.max(0, p.hp / st.hp);
-    if (frac < 0.5) {
+    const birdStruck = w.time < (p.birdSlowUntil ?? 0);
+    if (frac < 0.5 || birdStruck) {
       const behindX = pose.x - Math.cos(pose.angle) * st.radius;
       const behindY = pose.y - Math.sin(pose.angle) * st.radius;
       const smokeP = Math.sin(time * 14 + p.x) * 4;
       c.p.fxSmoke.setAlphaf(0.5);
       canvas.drawCircle(behindX + smokeP, behindY, 8 + (1 - frac) * 12, c.p.fxSmoke);
-      if (frac < 0.25) {
+      if (frac < 0.25 || birdStruck) {
         const fireP = Math.cos(time * 30 + p.y) * 3;
         c.p.fx.setAlphaf(0.85);
         canvas.drawCircle(behindX + fireP, behindY, 6, c.p.fx);
@@ -1558,6 +1562,41 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
         canvas.drawPath(c.enemyMark, c.p.hpLow);
         canvas.restore();
       }
+    }
+  }
+
+  // Flapping sky birds (hitting one blasts a fire & slows the plane)
+  if (w.birds?.length) {
+    const birdOutline = c.p.birdOutline;
+    const birdWing = c.p.birdWing;
+    const birdBody = c.p.birdBody;
+    const birdShadow = c.p.cloudShadow;
+    for (let bi = 0; bi < w.birds.length; bi++) {
+      const b = w.birds[bi];
+      if (!visible(b.x, b.y, 32)) continue;
+      const ang = Math.atan2(b.vy, b.vx);
+      const flap = Math.sin(time * 11 + b.flapPhase);
+      const wingSpan = b.size * (0.75 + 0.25 * Math.cos(flap * 1.2));
+      const sweep = -b.size * (0.35 + flap * 0.28);
+
+      // Ground shadow
+      canvas.save();
+      canvas.translate(b.x + 14, b.y + 18);
+      canvas.rotate((ang * 180) / Math.PI, 0, 0);
+      canvas.drawLine(sweep, -wingSpan * 0.85, b.size * 0.4, 0, birdShadow);
+      canvas.drawLine(b.size * 0.4, 0, sweep, wingSpan * 0.85, birdShadow);
+      canvas.restore();
+
+      // Crisp flapping gull silhouette
+      canvas.save();
+      canvas.translate(b.x, b.y);
+      canvas.rotate((ang * 180) / Math.PI, 0, 0);
+      canvas.drawLine(sweep, -wingSpan, b.size * 0.45, 0, birdOutline);
+      canvas.drawLine(b.size * 0.45, 0, sweep, wingSpan, birdOutline);
+      canvas.drawLine(sweep, -wingSpan, b.size * 0.45, 0, birdWing);
+      canvas.drawLine(b.size * 0.45, 0, sweep, wingSpan, birdWing);
+      canvas.drawCircle(0, 0, 2.8, birdBody);
+      canvas.restore();
     }
   }
 

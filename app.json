@@ -3,7 +3,7 @@
     "name": "AeroFighter",
     "slug": "aerofighter",
     "scheme": "aerofighter",
-    "version": "1.0.38",
+    "version": "1.0.39",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "com.aerofighter.game",
-      "versionCode": 39,
+      "versionCode": 40,
       "adaptiveIcon": {
         "backgroundColor": "#070f1e",
         "foregroundImage": "./assets/android-icon-foreground.png",

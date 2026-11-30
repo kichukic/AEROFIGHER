@@ -3,6 +3,7 @@ import { MAPS } from './maps';
 import { angleDiff, clamp, dist2, rand, turnTowards, wrapAngle } from './math';
 import {
   AirDropPerk,
+  Bird,
   Bullet,
   Cloud,
   Flag,
@@ -110,6 +111,33 @@ export function createClouds(config: MatchConfig): Cloud[] {
   return out;
 }
 
+function createBirds(config: MatchConfig, seed: number): Bird[] {
+  let s = (seed ^ 0x51f29a) >>> 0;
+  const count = 14;
+  const birds: Bird[] = [];
+  for (let i = 0; i < count; i++) {
+    const [r1, s1] = rand(s);
+    const [r2, s2] = rand(s1);
+    const [r3, s3] = rand(s2);
+    const [r4, s4] = rand(s3);
+    const [r5, s5] = rand(s4);
+    const [r6, s6] = rand(s5);
+    s = s6;
+    const angle = r1 * Math.PI * 2;
+    const spd = 55 + r2 * 35;
+    birds.push({
+      id: i + 1,
+      x: 80 + r3 * Math.max(200, config.arenaW - 160),
+      y: 80 + r4 * Math.max(200, config.arenaH - 160),
+      vx: Math.cos(angle) * spd,
+      vy: Math.sin(angle) * spd,
+      flapPhase: r5 * Math.PI * 2,
+      size: 11 + r6 * 5,
+    });
+  }
+  return birds;
+}
+
 export function createWorld(config: MatchConfig, slots: PlayerSlot[], seed = 12345): World {
   const map = MAPS[config.map] ?? MAPS.ocean;
   const w: World = {
@@ -124,6 +152,7 @@ export function createWorld(config: MatchConfig, slots: PlayerSlot[], seed = 123
     flags: [],
     obstacles: map.obstacles.map((o: Obstacle) => ({ ...o })),
     clouds: createClouds(config),
+    birds: createBirds(config, seed),
     nextId: 1,
     nextPickupAt: 2,
     nextCrateAt: 14,
@@ -288,13 +317,14 @@ function damage(w: World, victim: Plane, amount: number, killerId: string | null
   w.events.push({ t: 'kill', killer: killer && killer !== victim ? killer.id : null, victim: victim.id, weapon });
 }
 
-/** Speed multiplier from boost / dash / flag carrying. */
+/** Speed multiplier from boost / dash / flag carrying / bird-strike slowdown. */
 export function speedMult(w: World, p: Plane): number {
   let m = 1;
   if (w.time < p.boostUntil) m *= BOOST_MULT;
   if (w.time < p.dashUntil) m *= DASH_MULT;
   if ((p.perk?.kind === 'overdrive' && w.time < p.perk.until) || w.time < (p.overdriveUntil ?? 0)) m *= 1.35;
   if (w.flags.some((f) => f.carrier === p.id)) m *= CARRIER_SPEED_MULT;
+  if (w.time < (p.birdSlowUntil ?? 0)) m *= 0.58;
   return m;
 }
 
@@ -323,10 +353,11 @@ export function movePlane(p: Plane, input: Input, dt: number, mult: number): voi
     // Smoother bank recovery when stick is released
     p.bank = (p.bank ?? 0) * Math.max(0, 1 - dt * 4);
   }
+  const minS = stats.minSpeed * Math.min(1, mult);
   const maxS = stats.maxSpeed * mult;
   // While dashing (mult >= DASH_MULT) we fly flat out regardless of throttle.
   const th = mult >= DASH_MULT * 0.95 ? 1 : clamp(input.throttle, 0, 1);
-  const target = stats.minSpeed + th * (maxS - stats.minSpeed);
+  const target = minS + th * (maxS - minS);
   const ds = target - p.speed;
   const step = stats.accel * dt * (mult > BOOST_MULT ? 3 : 1);
   p.speed += Math.abs(ds) < step ? ds : Math.sign(ds) * step;
@@ -995,6 +1026,54 @@ function checkEnd(w: World): void {
   w.events.push({ t: 'end', winner: w.winner, winnerTeam: w.winnerTeam });
 }
 
+function stepBirds(w: World, dt: number): void {
+  if (!w.birds?.length) return;
+  const { arenaW, arenaH } = w.config;
+  for (const b of w.birds) {
+    // Gentle skyward gliding curve
+    const sway = Math.sin(w.time * 1.4 + b.flapPhase) * 0.35 * dt;
+    const c = Math.cos(sway);
+    const s = Math.sin(sway);
+    const nvx = b.vx * c - b.vy * s;
+    const nvy = b.vx * s + b.vy * c;
+    b.vx = nvx;
+    b.vy = nvy;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+
+    if (b.x < 60) { b.x = 60; b.vx = Math.abs(b.vx); }
+    else if (b.x > arenaW - 60) { b.x = arenaW - 60; b.vx = -Math.abs(b.vx); }
+    if (b.y < 60) { b.y = 60; b.vy = Math.abs(b.vy); }
+    else if (b.y > arenaH - 60) { b.y = arenaH - 60; b.vy = -Math.abs(b.vy); }
+
+    for (const p of w.planes) {
+      if (!p.alive) continue;
+      const st = PLANES[p.type];
+      const hitR = st.radius + b.size * 0.65;
+      if (dist2(p.x, p.y, b.x, b.y) <= hitR * hitR) {
+        // Blast a fire + slow down the plane
+        w.events.push({ t: 'explode', x: b.x, y: b.y, big: false });
+        w.events.push({ t: 'hit', x: b.x, y: b.y, dmg: 8, victim: p.id });
+        p.birdSlowUntil = w.time + 2.2;
+        p.speed = Math.max(st.minSpeed * 0.52, p.speed * 0.55);
+        p.hitFlashUntil = w.time + 0.18;
+        if (w.time >= p.shieldUntil) {
+          damage(w, p, 8, null, 'crash');
+        }
+        // Respawn bird elsewhere in the sky
+        const edge = rnd(w);
+        const angle = rnd(w) * Math.PI * 2;
+        const spd = 55 + rnd(w) * 35;
+        b.x = edge < 0.5 ? (edge < 0.25 ? 80 : arenaW - 80) : 80 + rnd(w) * Math.max(200, arenaW - 160);
+        b.y = edge >= 0.5 ? (edge < 0.75 ? 80 : arenaH - 80) : 80 + rnd(w) * Math.max(200, arenaH - 160);
+        b.vx = Math.cos(angle) * spd;
+        b.vy = Math.sin(angle) * spd;
+        break;
+      }
+    }
+  }
+}
+
 /** Advance the world by one fixed tick. Mutates `w` in place. */
 export function step(w: World, inputs: Record<string, Input | undefined>, dt = DT): void {
   if (w.ended) return;
@@ -1004,6 +1083,7 @@ export function step(w: World, inputs: Record<string, Input | undefined>, dt = D
   stepProjectiles(w, dt);
   stepPickups(w);
   stepCrates(w, dt);
+  stepBirds(w, dt);
   stepFlags(w);
   checkEnd(w);
 }

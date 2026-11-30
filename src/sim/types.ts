@@ -55,6 +55,8 @@ export interface Plane {
   overdriveUntil?: number;
   /** In-match stackable cannon upgrade level (1..4). Resets on death. */
   weaponLevel?: number;
+  /** World time until bird-strike engine slowdown expires. */
+  birdSlowUntil?: number;
 }
 
 export type AirDropPerk = 'twin_vulcan' | 'energy_shield' | 'cluster_missile' | 'overdrive';
@@ -115,6 +117,16 @@ export interface Cloud {
   r: number;
 }
 
+export interface Bird {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  flapPhase: number;
+  size: number;
+}
+
 export interface Flag {
   team: number;
   x: number;
@@ -163,6 +175,7 @@ export interface World {
   flags: Flag[];
   obstacles: Obstacle[];
   clouds: Cloud[];
+  birds: Bird[];
   nextId: number;
   nextPickupAt: number;
   nextCrateAt: number;
