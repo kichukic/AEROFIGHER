@@ -80,6 +80,9 @@ let cache: {
   iconMissiles: SkPath;
   iconBoost: SkPath;
   iconWeapon: SkPath;
+  rockPoly: SkPath;
+  rockRidge: SkPath;
+  machCone: SkPath;
   fill: Record<string, SkPaint>;
   outline: SkPaint;
   font: SkFont;
@@ -225,6 +228,16 @@ function getCache() {
     iconWeapon: Skia.Path.MakeFromSVGString(
       'M 0 -11 L 2.6 -3.5 L 10.5 -3.5 L 4.2 1.2 L 6.5 9.5 L 0 4.8 L -6.5 9.5 L -4.2 1.2 L -10.5 -3.5 L -2.6 -3.5 Z',
     )!,
+    // Craggy faceted rock/mountain silhouette & sunlit ridge
+    rockPoly: polyPath([
+      [1.0, -0.15], [0.85, 0.45], [0.42, 0.88], [-0.15, 0.98], [-0.72, 0.72],
+      [-0.98, 0.22], [-0.88, -0.45], [-0.4, -0.92], [0.22, -0.95], [0.75, -0.65],
+    ]),
+    rockRidge: polyPath([
+      [0.35, -0.25], [0.15, 0.35], [-0.45, 0.3], [-0.6, -0.25], [-0.2, -0.62],
+    ]),
+    // Supersonic Mach shockwave cone
+    machCone: Skia.Path.MakeFromSVGString('M 1.6 0 L -0.9 -1.5 L -0.75 -1.5 L 1.75 0 L -0.75 1.5 L -0.9 1.5 Z')!,
     fill: {},
     outline: paint('#1b1b2f', 0.12),
     font,
@@ -1056,15 +1069,41 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
 
   canvas.drawRect(Skia.XYWHRect(0, 0, arenaW, arenaH), mp.border);
 
-  // Rocks / mountains (solid)
-  for (const o of w.obstacles) {
-    if (!visible(o.x, o.y, o.r + 20)) continue;
-    canvas.drawCircle(o.x + 14, o.y + 18, o.r, c.p.shadow);
-    canvas.drawCircle(o.x, o.y, o.r, mp.rock);
-    canvas.drawCircle(o.x, o.y, o.r, mp.rockEdge);
-    canvas.drawCircle(o.x - o.r * 0.25, o.y - o.r * 0.25, o.r * 0.45, mp.rockTop);
-    canvas.drawCircle(o.x - o.r * 0.3, o.y - o.r * 0.3, o.r * 0.18, c.p.cloud);
+  // Rocks / mountains (faceted craggy peaks with ocean shoreline foam & sunlit ridges)
+  const isOceanMap = w.config.map === 'ocean';
+  for (let oi = 0; oi < w.obstacles.length; oi++) {
+    const o = w.obstacles[oi];
+    if (!visible(o.x, o.y, o.r + 30)) continue;
+    const rotDeg = ((oi * 53) % 360);
+
+    // Shoreline foam ring on ocean islands
+    if (isOceanMap) {
+      const wavePulse = 1.12 + Math.sin(time * 2.5 + oi) * 0.04;
+      c.p.groundShockwaveWater.setAlphaf(0.32);
+      canvas.drawCircle(o.x, o.y, o.r * wavePulse, c.p.groundShockwaveWater);
+    }
+
+    // Ground shadow
+    canvas.save();
+    canvas.translate(o.x + 14, o.y + 18);
+    canvas.rotate(rotDeg, 0, 0);
+    canvas.scale(o.r, o.r);
+    canvas.drawPath(c.rockPoly, c.p.shadow);
+    canvas.restore();
+
+    // Faceted rock body + dark cliff rim + sunlit upper-left ridge + peak highlight
+    canvas.save();
+    canvas.translate(o.x, o.y);
+    canvas.rotate(rotDeg, 0, 0);
+    canvas.scale(o.r, o.r);
+    canvas.drawPath(c.rockPoly, mp.rock);
+    mp.rockEdge.setStrokeWidth(5 / Math.max(20, o.r));
+    canvas.drawPath(c.rockPoly, mp.rockEdge);
+    canvas.drawPath(c.rockRidge, mp.rockTop);
+    canvas.drawCircle(-0.22, -0.25, 0.22, c.p.cloud);
+    canvas.restore();
   }
+  mp.rockEdge.setStrokeWidth(5);
 
   // CTF bases and flags
   for (const f of w.flags) {
@@ -1383,6 +1422,17 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       const isHit = w.time < (p.hitFlashUntil ?? 0);
       drawPlane(canvas, p.type, pose.x, pose.y, pose.angle, st.radius * ART_SCALE, planeColor(w, p, s.myId), thr, time, p.bank ?? 0, isHit);
 
+      // Supersonic Mach vapor shock cone during dash / boost / overdrive
+      if (w.time < p.dashUntil || w.time < p.boostUntil || w.time < (p.overdriveUntil ?? 0)) {
+        canvas.save();
+        canvas.translate(pose.x, pose.y);
+        canvas.rotate((pose.angle * 180) / Math.PI, 0, 0);
+        canvas.scale(st.radius * ART_SCALE, st.radius * ART_SCALE);
+        c.p.cloudVapor.setAlphaf(0.32);
+        canvas.drawPath(c.machCone, c.p.cloudVapor);
+        canvas.restore();
+      }
+
       // Realistic directional muzzle blast at active gun ports when firing
       if (p.fireCd > st.fireInterval * 0.62) {
         const bs = bStyles[p.type];
@@ -1492,6 +1542,31 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
 
   // Volumetric Sky Force clouds with dynamic aerodynamic wake parting
   drawVolumetricClouds(canvas, w.clouds, visible, fx, c);
+
+  // Biome atmosphere effects (Arctic drifting snow, Night sweeping searchlights)
+  if (w.config.map === 'arctic') {
+    c.p.cloudCrest.setAlphaf(0.55);
+    for (let si = 0; si < 24; si++) {
+      const sx = cam.x - wvw / 2 + (((si * 137 + time * (35 + (si % 4) * 10)) % wvw) + wvw) % wvw;
+      const sy = cam.y - wvh / 2 + (((si * 211 + time * (55 + (si % 3) * 14)) % wvh) + wvh) % wvh;
+      canvas.drawCircle(sx, sy, 1.5 + (si % 2), c.p.cloudCrest);
+    }
+    c.p.cloudCrest.setAlphaf(0.96);
+  } else if (w.config.map === 'night' && terrain.runway) {
+    const rw = terrain.runway;
+    if (visible(rw.x, rw.y, 480)) {
+      const sweep1 = Math.sin(time * 0.9) * 0.65 - Math.PI / 2;
+      const sweep2 = Math.cos(time * 0.7) * 0.65 - Math.PI / 2;
+      c.p.aimGlow.setAlphaf(0.11);
+      for (const ang of [sweep1, sweep2]) {
+        const bx = rw.x + Math.cos(ang) * 320;
+        const by = rw.y + Math.sin(ang) * 320;
+        canvas.drawLine(rw.x, rw.y, bx, by, c.p.aimLine);
+        canvas.drawCircle(bx, by, 34, c.p.aimGlow);
+      }
+      c.p.aimGlow.setAlphaf(0.25);
+    }
+  }
 
   // Effects
   for (const f of fx.list) {
@@ -1777,6 +1852,18 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     const pulse = 0.25 + Math.sin(time * 12) * 0.18;
     c.p.alertVignette.setAlphaf(pulse);
     canvas.drawRect(Skia.XYWHRect(4, 4, vw - 8, vh - 8), c.p.alertVignette);
+  }
+
+  // Supersonic peripheral speed streaks when boosting / dashing
+  if (me && me.alive && (w.time < me.dashUntil || w.time < me.boostUntil || w.time < (me.overdriveUntil ?? 0))) {
+    c.p.aimLine.setAlphaf(0.32);
+    for (let li = 0; li < 12; li++) {
+      const a = (li / 12) * Math.PI * 2 + Math.sin(time * 8 + li) * 0.08;
+      const rIn = Math.min(vw, vh) * (0.38 + ((li * 17 + time * 9) % 3) * 0.06);
+      const rOut = Math.max(vw, vh) * 0.65;
+      canvas.drawLine(vw / 2 + Math.cos(a) * rIn, vh / 2 + Math.sin(a) * rIn, vw / 2 + Math.cos(a) * rOut, vh / 2 + Math.sin(a) * rOut, c.p.aimLine);
+    }
+    c.p.aimLine.setAlphaf(0.45);
   }
 
   // Sky Force Tactical Corner Brackets

@@ -320,16 +320,34 @@ export function drawGroundTerrain(
 
   if (terrain.platforms && terrain.platforms.length > 0) {
     for (const pl of terrain.platforms) {
-      if (!visible(pl.x, pl.y, Math.max(pl.w, pl.h))) continue;
+      if (!visible(pl.x, pl.y, Math.max(pl.w, pl.h) + 30)) continue;
       canvas.save();
       canvas.translate(pl.x, pl.y);
       canvas.rotate((pl.angle * 180) / Math.PI, 0, 0);
       const halfW = pl.w / 2;
       const halfH = pl.h / 2;
+      // Ocean wake / sea foam outline around naval hull
+      p.shoalInner.setAlphaf(0.32);
+      canvas.drawRect(Skia.XYWHRect(-halfW - 10, -halfH - 6, pl.w + 20, pl.h + 12), p.shoalInner);
+      p.shoalInner.setAlphaf(0.28);
+      // Hull drop shadow + armored hull + flight deck
       canvas.drawRect(Skia.XYWHRect(-halfW + 6, -halfH + 8, pl.w, pl.h), p.shadow);
       canvas.drawRect(Skia.XYWHRect(-halfW, -halfH, pl.w, pl.h), p.platformHull);
-      canvas.drawRect(Skia.XYWHRect(-halfW + 4, -halfH + 4, pl.w - 8, pl.h - 8), p.platformDeck);
-      canvas.drawLine(-halfW + 20, 0, halfW - 20, 0, p.runwayLine);
+      canvas.drawRect(Skia.XYWHRect(-halfW + 5, -halfH + 5, pl.w - 10, pl.h - 10), p.platformDeck);
+      // Deck perimeter hazard markings + angled landing strip
+      canvas.drawRect(Skia.XYWHRect(-halfW + 7, -halfH + 7, pl.w - 14, pl.h - 14), p.platformHazard);
+      for (let x = -halfW + 24; x < halfW - 55; x += 28) {
+        canvas.drawLine(x, 0, x + 16, 0, p.runwayLine);
+      }
+      // Arresting wires across landing zone
+      for (let wIdx = 0; wIdx < 3; wIdx++) {
+        const wx = -halfW + 32 + wIdx * 14;
+        canvas.drawLine(wx, -halfH + 14, wx, halfH - 14, p.furrow);
+      }
+      // Carrier control tower / island superstructure + radar mast
+      canvas.drawRect(Skia.XYWHRect(-18, -halfH + 10, 48, 22), p.platformHull);
+      canvas.drawCircle(6, -halfH + 21, 5, p.runwayGreen);
+      // Helipad circle + H insignia
       canvas.drawCircle(halfW - 35, 0, 18, p.platformHazard);
       const f = getRunwayFont();
       canvas.drawText('H', halfW - 42, 6, p.platformHazard, f);
@@ -406,6 +424,24 @@ export function drawGroundTerrain(
     // Asphalt surface & dark perimeter
     canvas.drawRect(runRect, p.runwayAsphalt);
     canvas.drawRect(runRect, p.runwayBorder);
+
+    // Adjacent tactical tarmac apron, hangars & fuel tanks
+    canvas.drawRect(Skia.XYWHRect(-130, -halfW - 64, 240, 56), p.runwayAsphalt);
+    canvas.drawLine(-40, -halfW - 8, -40, -halfW, p.runwayLine);
+    canvas.drawLine(40, -halfW - 8, 40, -halfW, p.runwayLine);
+    // Twin military hangars with shadow & ribbed roof lines
+    for (const hx of [-105, 5]) {
+      canvas.drawRect(Skia.XYWHRect(hx + 4, -halfW - 54, 72, 40), p.shadow);
+      canvas.drawRect(Skia.XYWHRect(hx, -halfW - 58, 72, 40), p.platformHull);
+      canvas.drawRect(Skia.XYWHRect(hx + 6, -halfW - 52, 60, 28), p.platformDeck);
+      canvas.drawLine(hx + 36, -halfW - 58, hx + 36, -halfW - 18, p.furrow);
+    }
+    // Fuel depot silos
+    for (const fx of [95, 118]) {
+      canvas.drawCircle(fx + 3, -halfW - 36, 9, p.shadow);
+      canvas.drawCircle(fx, -halfW - 39, 9, p.roadLine);
+      canvas.drawCircle(fx, -halfW - 39, 5, p.platformHazard);
+    }
 
     // Threshold piano key stripes at both ends
     for (let side = -1; side <= 1; side += 2) {
