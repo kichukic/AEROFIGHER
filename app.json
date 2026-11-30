@@ -3,17 +3,20 @@
     "name": "AeroFighter",
     "slug": "aerofighter",
     "scheme": "aerofighter",
-    "version": "1.0.28",
+    "version": "1.0.29",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.aerofighter.game"
+      "bundleIdentifier": "com.aerofighter.game",
+      "infoPlist": {
+        "CADisableMinimumFrameDurationOnPhone": true
+      }
     },
     "android": {
       "package": "com.aerofighter.game",
-      "versionCode": 29,
+      "versionCode": 30,
       "adaptiveIcon": {
         "backgroundColor": "#070f1e",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -39,7 +42,8 @@
     "plugins": [
       "expo-screen-orientation",
       "expo-audio",
-      "expo-asset"
+      "expo-asset",
+      "./plugins/withHighRefreshRate"
     ]
   }
 }
