@@ -29,6 +29,7 @@ export function GameScreen() {
   const [hudTick, setHudTick] = useState(0);
   const [feedView, setFeedView] = useState<KillFeedItem[]>([]);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [editControls, setEditControls] = useState(false);
   const [autoFire, setAutoFire] = useState(true);
   const [autoFiring, setAutoFiring] = useState(false);
   const [hasMissileLock, setHasMissileLock] = useState(false);
@@ -223,6 +224,8 @@ export function GameScreen() {
           autoFire={autoFire}
           autoFiring={autoFiring}
           hasMissileLock={hasMissileLock}
+          editMode={editControls}
+          onDoneEditing={() => setEditControls(false)}
           onToggleAutoFire={onToggleAutoFire}
           onInput={onControlInput}
         />
@@ -244,6 +247,15 @@ export function GameScreen() {
                 <Text style={styles.dialogBtnText}>LEAVE</Text>
               </Pressable>
             </View>
+            <Pressable
+              style={[styles.dialogBtn, { width: '100%', alignItems: 'center', marginTop: 10, backgroundColor: '#0c1a2e', borderWidth: 1.5, borderColor: '#00e5ff' }]}
+              onPress={() => {
+                setConfirmLeave(false);
+                setEditControls(true);
+              }}
+            >
+              <Text style={[styles.dialogBtnText, { color: '#00e5ff' }]}>CUSTOMIZE CONTROLS</Text>
+            </Pressable>
             <View style={{ width: '100%', marginTop: 14 }}>
               <Text style={[styles.dialogNote, { textAlign: 'center', marginBottom: 8 }]}>SCREEN ORIENTATION</Text>
               <View style={{ flexDirection: 'row', gap: 10 }}>

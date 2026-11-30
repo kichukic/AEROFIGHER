@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { GestureResponderEvent, StyleSheet, Text, View } from 'react-native';
+import { GestureResponderEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Input } from '../sim/types';
+import { ControlId, resetControlsLayout, setControlPos, useApp } from '../store/app';
 
 const STICK_R = 65;
 const FIRE = { r: 46, side: 24, bottom: 48 };
@@ -20,22 +21,53 @@ interface Props {
   autoFiring?: boolean;
   onToggleAutoFire?: () => void;
   hasMissileLock?: boolean;
+  editMode?: boolean;
+  onDoneEditing?: () => void;
+}
+
+function clamp(v: number, lo: number, hi: number) {
+  return Math.max(lo, Math.min(hi, v));
 }
 
 /**
- * Multi-touch controls:
- *  - Right side: anchored fixed-base joystick with clear physical boundaries and immediate response.
- *  - Left side: FIRE (hold), MISSILE, and SPECIAL buttons.
+ * Multi-touch controls with configurable drag-and-drop positioning per orientation.
  */
-export function Controls({ width, height, onInput, missiles, specialLabel, specialCd, specialMax, autoFire = true, autoFiring = false, onToggleAutoFire, hasMissileLock = false }: Props) {
+export function Controls({
+  width,
+  height,
+  onInput,
+  missiles,
+  specialLabel,
+  specialCd,
+  specialMax,
+  autoFire = true,
+  autoFiring = false,
+  onToggleAutoFire,
+  hasMissileLock = false,
+  editMode = false,
+  onDoneEditing,
+}: Props) {
   const isLandscape = width > height;
+  const oriKey = isLandscape ? 'landscape' : 'portrait';
+  const custom = useApp((s) => s.controlsLayout[oriKey]);
+
+  const resolve = (id: ControlId, defX: number, defY: number) => {
+    const saved = custom[id];
+    if (!saved) return { x: defX, y: defY };
+    return {
+      x: clamp(saved.x * width, 36, Math.max(36, width - 36)),
+      y: clamp(saved.y * height, 48, Math.max(48, height - 36)),
+    };
+  };
 
   // Default resting position when idle:
   // In landscape: Left side of screen for left thumb
   // In portrait: Right side of screen for right thumb
-  const defaultBase = isLandscape
-    ? { x: 120, y: height - 105 }
-    : { x: width - 105, y: height - 120 };
+  const defaultBase = resolve(
+    'stick',
+    isLandscape ? 120 : width - 105,
+    isLandscape ? height - 105 : height - 120,
+  );
 
   const state = useRef({
     stickId: null as string | null,
@@ -91,16 +123,16 @@ export function Controls({ width, height, onInput, missiles, specialLabel, speci
     }
   }, [defaultBase.x, defaultBase.y]);
 
-  // Button cluster layout:
-  // In landscape: cluster is on the bottom-right for right thumb!
-  // In portrait: cluster is on the bottom-left for left thumb!
-  const fireC = isLandscape
+  // Button cluster layout (respects custom dragged positions):
+  const defFire = isLandscape
     ? { x: width - FIRE.side - FIRE.r - 20, y: height - FIRE.bottom - FIRE.r + 10 }
     : { x: FIRE.side + FIRE.r, y: height - FIRE.bottom - FIRE.r };
-  const misC = isLandscape ? { x: fireC.x - 108, y: fireC.y + 12 } : { x: fireC.x + 108, y: fireC.y + 14 };
-  const spC = isLandscape ? { x: fireC.x - 8, y: fireC.y - 104 } : { x: fireC.x + 6, y: fireC.y - 108 };
-  const autoC = isLandscape ? { x: fireC.x - 94, y: fireC.y - 68 } : { x: fireC.x + 94, y: fireC.y - 72 };
+  const fireC = resolve('fire', defFire.x, defFire.y);
+  const misC = resolve('missile', isLandscape ? defFire.x - 108 : defFire.x + 108, isLandscape ? defFire.y + 12 : defFire.y + 14);
+  const spC = resolve('special', isLandscape ? defFire.x - 8 : defFire.x + 6, isLandscape ? defFire.y - 104 : defFire.y - 108);
+  const autoC = resolve('auto', isLandscape ? defFire.x - 94 : defFire.x + 94, isLandscape ? defFire.y - 68 : defFire.y - 72);
   const inCircle = (x: number, y: number, c: { x: number; y: number }, r: number) => (x - c.x) ** 2 + (y - c.y) ** 2 <= (r + 18) ** 2;
+  const dragRef = useRef<{ id: ControlId; touchId: string; offX: number; offY: number } | null>(null);
 
   const emit = () => {
     const s = state.current;
@@ -142,6 +174,30 @@ export function Controls({ width, height, onInput, missiles, specialLabel, speci
   };
 
   const onStart = (e: GestureResponderEvent) => {
+    if (editMode) {
+      const t = e.nativeEvent.changedTouches[0];
+      if (!t) return;
+      const targets: { id: ControlId; c: { x: number; y: number }; r: number }[] = [
+        { id: 'fire', c: fireC, r: FIRE.r },
+        { id: 'missile', c: misC, r: MISSILE.r },
+        { id: 'special', c: spC, r: SPECIAL_R },
+        { id: 'auto', c: autoC, r: AUTO_R },
+        { id: 'stick', c: defaultBase, r: STICK_R },
+      ];
+      for (const item of targets) {
+        if (inCircle(t.pageX, t.pageY, item.c, item.r)) {
+          dragRef.current = {
+            id: item.id,
+            touchId: String(t.identifier),
+            offX: item.c.x - t.pageX,
+            offY: item.c.y - t.pageY,
+          };
+          break;
+        }
+      }
+      return;
+    }
+
     const s = state.current;
     const activeTouches = new Map<string, { x: number; y: number }>();
     for (const t of e.nativeEvent.touches) {
@@ -169,8 +225,8 @@ export function Controls({ width, height, onInput, missiles, specialLabel, speci
       } else if (inCircle(x, y, spC, SPECIAL_R)) {
         s.specialIds.add(id);
       } else {
-        // Clear separation between joystick half and action buttons half
-        const isStickSide = isLandscape ? x < width * 0.55 : x > width * 0.45;
+        // Activate joystick on the stick's side of the screen (supports custom stick placement)
+        const isStickSide = defaultBase.x < width * 0.5 ? x < width * 0.62 : x > width * 0.38;
         if (isStickSide && s.stickId === null) {
           s.stickId = id;
           // Spawn base right at touch-down point and KEEP IT ANCHORED during the gesture!
@@ -184,6 +240,20 @@ export function Controls({ width, height, onInput, missiles, specialLabel, speci
   };
 
   const onMove = (e: GestureResponderEvent) => {
+    if (editMode) {
+      const d = dragRef.current;
+      if (!d) return;
+      for (const t of e.nativeEvent.touches) {
+        if (String(t.identifier) === d.touchId) {
+          const nx = clamp((t.pageX + d.offX) / Math.max(1, width), 0.06, 0.94);
+          const ny = clamp((t.pageY + d.offY) / Math.max(1, height), 0.12, 0.93);
+          setControlPos(oriKey, d.id, nx, ny);
+          break;
+        }
+      }
+      return;
+    }
+
     const s = state.current;
     const activeTouches = new Map<string, { x: number; y: number }>();
     for (const t of e.nativeEvent.touches) {
@@ -246,6 +316,10 @@ export function Controls({ width, height, onInput, missiles, specialLabel, speci
   };
 
   const onEnd = (e: GestureResponderEvent) => {
+    if (editMode) {
+      dragRef.current = null;
+      return;
+    }
     const s = state.current;
     for (const t of e.nativeEvent.changedTouches) {
       const id = String(t.identifier);
@@ -306,8 +380,9 @@ export function Controls({ width, height, onInput, missiles, specialLabel, speci
           {
             left: view.bx - STICK_R,
             top: view.by - STICK_R,
-            opacity: view.active ? 1 : 0.45,
-            borderColor: view.active ? '#4cc9f0' : 'rgba(255,255,255,0.3)',
+            opacity: editMode ? 0.95 : view.active ? 1 : 0.45,
+            borderColor: editMode ? '#ffd23f' : view.active ? '#4cc9f0' : 'rgba(255,255,255,0.3)',
+            borderStyle: editMode ? 'dashed' : 'solid',
             backgroundColor: view.active ? 'rgba(76,201,240,0.12)' : 'rgba(0,0,0,0.22)',
           },
         ]}
@@ -416,6 +491,26 @@ export function Controls({ width, height, onInput, missiles, specialLabel, speci
         </Text>
         {specialCd > 0 ? <Text style={styles.btnTextSmall}>{Math.ceil(specialCd)}</Text> : null}
       </View>
+
+      {editMode ? (
+        <View style={styles.editBar}>
+          <Text style={styles.editTitle}>DRAG BUTTONS OR JOYSTICK ANYWHERE</Text>
+          <View style={styles.editActions}>
+            <Pressable
+              onPress={() => resetControlsLayout(oriKey)}
+              style={({ pressed }) => [styles.editBtn, styles.editBtnReset, pressed && { opacity: 0.7 }]}
+            >
+              <Text style={styles.editBtnText}>RESET</Text>
+            </Pressable>
+            <Pressable
+              onPress={onDoneEditing}
+              style={({ pressed }) => [styles.editBtn, styles.editBtnSave, pressed && { opacity: 0.8 }]}
+            >
+              <Text style={[styles.editBtnText, { color: '#040d1a' }]}>SAVE & DONE</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -474,4 +569,23 @@ const styles = StyleSheet.create({
   btnEmpty: { opacity: 0.4 },
   btnText: { color: 'white', fontWeight: '900', fontSize: 16 },
   btnTextSmall: { color: 'white', fontWeight: '900', fontSize: 12 },
+  editBar: {
+    position: 'absolute',
+    top: 16,
+    alignSelf: 'center',
+    backgroundColor: 'rgba(7, 18, 36, 0.94)',
+    borderWidth: 1.5,
+    borderColor: '#ffd23f',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    alignItems: 'center',
+    gap: 8,
+  },
+  editTitle: { color: '#ffd23f', fontSize: 11, fontWeight: '900', letterSpacing: 1 },
+  editActions: { flexDirection: 'row', gap: 10 },
+  editBtn: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 8 },
+  editBtnReset: { backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)' },
+  editBtnSave: { backgroundColor: '#00f5d4' },
+  editBtnText: { color: '#ffffff', fontSize: 11, fontWeight: '900', letterSpacing: 0.8 },
 });

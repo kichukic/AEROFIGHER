@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { HostServer } from '../net/hostServer';
 import { ClientConnection } from '../net/client';
@@ -6,6 +7,10 @@ import { LobbyState } from '../net/protocol';
 import { GameSession, LocalSession, RemoteSession } from '../game/session';
 import { configFor, standings } from '../sim/world';
 import { BotDifficulty, GameMode, MapId, MatchConfig, Plane, PlaneType, PlayerSlot } from '../sim/types';
+
+export type ControlId = 'stick' | 'fire' | 'missile' | 'special' | 'auto';
+export type ControlsLayout = Partial<Record<ControlId, { x: number; y: number }>>;
+const CONTROLS_KEY = 'aerofighter-controls-v1';
 
 export type Screen = 'home' | 'solo' | 'hostLobby' | 'join' | 'clientLobby' | 'game' | 'results';
 
@@ -32,6 +37,7 @@ interface AppState {
   sound: boolean;
   vibration: boolean;
   orientation: 'portrait' | 'landscape';
+  controlsLayout: { portrait: ControlsLayout; landscape: ControlsLayout };
 }
 
 export const useApp = create<AppState>(() => ({
@@ -47,6 +53,7 @@ export const useApp = create<AppState>(() => ({
   sound: true,
   vibration: true,
   orientation: 'portrait',
+  controlsLayout: { portrait: {}, landscape: {} },
 }));
 
 const set = useApp.setState;
@@ -78,6 +85,39 @@ export const toggleOrientation = async () => {
   await setOrientation(next);
 };
 export const clearError = () => set({ error: null });
+
+export async function loadControlsLayout() {
+  try {
+    const raw = await AsyncStorage.getItem(CONTROLS_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as { portrait?: ControlsLayout; landscape?: ControlsLayout };
+    set({
+      controlsLayout: {
+        portrait: parsed.portrait ?? {},
+        landscape: parsed.landscape ?? {},
+      },
+    });
+  } catch {
+    // ignore corrupt storage
+  }
+}
+
+export function setControlPos(ori: 'portrait' | 'landscape', id: ControlId, x: number, y: number) {
+  const prev = get().controlsLayout;
+  const next = {
+    ...prev,
+    [ori]: { ...prev[ori], [id]: { x, y } },
+  };
+  set({ controlsLayout: next });
+  AsyncStorage.setItem(CONTROLS_KEY, JSON.stringify(next)).catch(() => {});
+}
+
+export function resetControlsLayout(ori: 'portrait' | 'landscape') {
+  const prev = get().controlsLayout;
+  const next = { ...prev, [ori]: {} };
+  set({ controlsLayout: next });
+  AsyncStorage.setItem(CONTROLS_KEY, JSON.stringify(next)).catch(() => {});
+}
 
 const newSeed = () => Math.floor(Math.random() * 2 ** 31);
 

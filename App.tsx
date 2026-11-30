@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { BackHandler, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as ScreenOrientation from 'expo-screen-orientation';
-import { go, leaveToHome, useApp } from './src/store/app';
+import { go, leaveToHome, loadControlsLayout, useApp } from './src/store/app';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { SoloScreen } from './src/screens/SoloScreen';
 import { HostLobbyScreen } from './src/screens/HostLobbyScreen';
@@ -21,6 +21,7 @@ export default function App() {
 
   useEffect(() => {
     initAudio().catch(() => {});
+    loadControlsLayout().catch(() => {});
     checkForUpdate().then((u) => {
       if (u) setUpdate(u);
     }).catch(() => {});
