@@ -34,6 +34,20 @@ export interface LeaderboardPilot {
   medals: string[];
 }
 
+export type FriendRelation = 'none' | 'pending_out' | 'pending_in' | 'friend';
+
+export interface GlobalPerson {
+  userId: string;
+  callsign: string;
+  level: number;
+  xp: number;
+  kills: number;
+  wins: number;
+  medals: string[];
+  relation: FriendRelation;
+  requestId: string | null;
+}
+
 async function apiFetch<T>(path: string, init: RequestInit = {}, token?: string | null): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
@@ -188,6 +202,43 @@ export async function pushMatchProgress(payload: {
 export async function fetchLeaderboard(): Promise<LeaderboardPilot[]> {
   const res = await apiFetch<{ pilots: LeaderboardPilot[] }>('/aerofighter/leaderboard', { method: 'GET' });
   return res.pilots ?? [];
+}
+
+export async function fetchGlobalPeoples(): Promise<GlobalPerson[]> {
+  const cur = await getStoredSession();
+  if (!cur) return [];
+  const res = await apiFetch<{ peoples: GlobalPerson[] }>('/aerofighter/peoples', { method: 'GET' }, cur.token);
+  return res.peoples ?? [];
+}
+
+export async function addFriend(targetUserId: string): Promise<{ relation: FriendRelation; requestId?: string }> {
+  const cur = await getStoredSession();
+  if (!cur) throw new Error('Sign in required.');
+  return apiFetch<{ relation: FriendRelation; requestId?: string }>(
+    '/aerofighter/friends/add',
+    { method: 'POST', body: JSON.stringify({ targetUserId }) },
+    cur.token,
+  );
+}
+
+export async function acceptFriend(requestId: string): Promise<{ relation: FriendRelation }> {
+  const cur = await getStoredSession();
+  if (!cur) throw new Error('Sign in required.');
+  return apiFetch<{ relation: FriendRelation }>(
+    '/aerofighter/friends/accept',
+    { method: 'POST', body: JSON.stringify({ requestId }) },
+    cur.token,
+  );
+}
+
+export async function removeFriend(targetUserId: string): Promise<{ relation: FriendRelation }> {
+  const cur = await getStoredSession();
+  if (!cur) throw new Error('Sign in required.');
+  return apiFetch<{ relation: FriendRelation }>(
+    `/aerofighter/friends/${encodeURIComponent(targetUserId)}`,
+    { method: 'DELETE' },
+    cur.token,
+  );
 }
 
 export async function logoutAccount(): Promise<void> {
