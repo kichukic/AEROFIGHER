@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { go, hostGame, setName, setOrientation, setPlaneType, toggleSound, toggleVibration, useApp } from '../store/app';
+import { go, hostGame, setName, setPlaneType, useApp } from '../store/app';
 import { ErrorBanner, theme } from './ui';
 import { HangarShowcase, PLANE_LORE } from './HangarShowcase';
 import { MenuBackdrop } from './MenuBackdrop';
+import { ControlsEditorModal, SettingsModal } from './SettingsModal';
 import { playSfx } from '../game/audio';
 
 const COOL_CALLSIGNS = [
@@ -23,19 +24,15 @@ export function HomeScreen({ onCheckUpdate }: { onCheckUpdate?: () => void } = {
   const planeType = useApp((s) => s.planeType);
   const error = useApp((s) => s.error);
   const sound = useApp((s) => s.sound);
-  const vibration = useApp((s) => s.vibration);
   const orientation = useApp((s) => s.orientation);
   const [busy, setBusy] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showControlsEditor, setShowControlsEditor] = useState(false);
 
   const rollCallsign = () => {
     if (sound) playSfx('pickup', 0.5);
     setName(randomCallsign());
-  };
-
-  const switchOrientation = (target: 'portrait' | 'landscape') => {
-    if (sound && target !== orientation) playSfx('special', 0.4);
-    setOrientation(target);
   };
 
   const isLandscape = orientation === 'landscape';
@@ -71,41 +68,11 @@ export function HomeScreen({ onCheckUpdate }: { onCheckUpdate?: () => void } = {
 
               <View style={styles.topPillRow}>
                 <Pressable
-                  onPress={() => switchOrientation('portrait')}
+                  onPress={() => setShowSettings(true)}
                   style={({ pressed }) => [styles.pillBtn, styles.pillBtnCyan, pressed && { opacity: 0.7 }]}
                 >
-                  <Text style={styles.pillBtnTextCyan}>PORTRAIT</Text>
+                  <Text style={styles.pillBtnTextCyan}>⚙ SETTINGS</Text>
                 </Pressable>
-
-                <Pressable
-                  onPress={toggleSound}
-                  style={({ pressed }) => [styles.pillBtn, sound ? styles.pillBtnAccent : styles.pillBtnDim, pressed && { opacity: 0.7 }]}
-                >
-                  <Text style={sound ? styles.pillBtnTextAccent : styles.pillBtnTextDim}>SFX {sound ? 'ON' : 'OFF'}</Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={toggleVibration}
-                  style={({ pressed }) => [styles.pillBtn, vibration ? styles.pillBtnCyan : styles.pillBtnDim, pressed && { opacity: 0.7 }]}
-                >
-                  <Text style={vibration ? styles.pillBtnTextCyan : styles.pillBtnTextDim}>VIB {vibration ? 'ON' : 'OFF'}</Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={() => setShowGuide(true)}
-                  style={({ pressed }) => [styles.pillBtn, styles.pillBtnDim, pressed && { opacity: 0.7 }]}
-                >
-                  <Text style={styles.pillBtnTextDim}>GUIDE</Text>
-                </Pressable>
-
-                {onCheckUpdate ? (
-                  <Pressable
-                    onPress={onCheckUpdate}
-                    style={({ pressed }) => [styles.pillBtn, styles.pillBtnDim, pressed && { opacity: 0.7 }]}
-                  >
-                    <Text style={styles.pillBtnTextDim}>UPD</Text>
-                  </Pressable>
-                ) : null}
               </View>
             </View>
 
@@ -223,31 +190,10 @@ export function HomeScreen({ onCheckUpdate }: { onCheckUpdate?: () => void } = {
 
             <View style={styles.topPillRow}>
               <Pressable
-                onPress={() => switchOrientation('landscape')}
+                onPress={() => setShowSettings(true)}
                 style={({ pressed }) => [styles.pillBtn, styles.pillBtnCyan, pressed && { opacity: 0.7 }]}
               >
-                <Text style={styles.pillBtnTextCyan}>LANDSCAPE</Text>
-              </Pressable>
-
-              <Pressable
-                onPress={toggleSound}
-                style={({ pressed }) => [styles.pillBtn, sound ? styles.pillBtnAccent : styles.pillBtnDim, pressed && { opacity: 0.7 }]}
-              >
-                <Text style={sound ? styles.pillBtnTextAccent : styles.pillBtnTextDim}>SFX {sound ? 'ON' : 'OFF'}</Text>
-              </Pressable>
-
-              <Pressable
-                onPress={toggleVibration}
-                style={({ pressed }) => [styles.pillBtn, vibration ? styles.pillBtnCyan : styles.pillBtnDim, pressed && { opacity: 0.7 }]}
-              >
-                <Text style={vibration ? styles.pillBtnTextCyan : styles.pillBtnTextDim}>VIB {vibration ? 'ON' : 'OFF'}</Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => setShowGuide(true)}
-                style={({ pressed }) => [styles.pillBtn, styles.pillBtnDim, pressed && { opacity: 0.7 }]}
-              >
-                <Text style={styles.pillBtnTextDim}>GUIDE</Text>
+                <Text style={styles.pillBtnTextCyan}>⚙ SETTINGS</Text>
               </Pressable>
             </View>
           </View>
@@ -418,6 +364,19 @@ export function HomeScreen({ onCheckUpdate }: { onCheckUpdate?: () => void } = {
           </View>
         </View>
       </Modal>
+
+      <SettingsModal
+        visible={showSettings}
+        onClose={() => setShowSettings(false)}
+        onOpenControlsEditor={() => setShowControlsEditor(true)}
+        onOpenGuide={() => setShowGuide(true)}
+        onCheckUpdate={onCheckUpdate}
+      />
+
+      <ControlsEditorModal
+        visible={showControlsEditor}
+        onClose={() => setShowControlsEditor(false)}
+      />
     </View>
   );
 }
