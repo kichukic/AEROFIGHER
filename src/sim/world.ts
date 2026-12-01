@@ -89,8 +89,8 @@ function newPlane(w: World, s: PlayerSlot): Plane {
     x: 0, y: 0, angle: 0, speed: stats.minSpeed, hp: stats.hp, alive: true, respawnAt: 0,
     vx: 0, vy: 0, bank: 0, hitFlashUntil: 0,
     fireCd: 0, missileCd: 0, missiles: stats.missiles, specialCd: 0, shieldUntil: 0, boostUntil: 0,
-    dashUntil: 0, flareUntil: 0, spawnProtectUntil: 0, outOfBoundsTime: 0, inCloud: false,
-    kills: 0, deaths: 0, caps: 0, streak: 0, lastKillTime: 0, multiKills: 0, weaponLevel: 1,
+    dashUntil: 0, flareUntil: 0, spawnProtectUntil: 0, outOfBoundsTime: 0, inCloud: false, heat: 0,
+    kills: 0, deaths: 0, caps: 0, streak: 0, lastKillTime: 0, multiKills: 0, weaponLevel: 1, flares: (s.type === 'fighter' || s.type === 'stealth') ? 2 : 0,
   };
 }
 
@@ -238,8 +238,12 @@ function spawnPlane(w: World, p: Plane): void {
   p.flareUntil = 0;
   p.overdriveUntil = 0;
   p.weaponLevel = 1;
+  p.flares = (p.type === 'fighter' || p.type === 'stealth') ? 2 : 0;
   p.outOfBoundsTime = 0;
   p.spawnProtectUntil = w.time + SPAWN_PROTECTION;
+  p.heat = 0;
+  p.critTurnUntil = 0;
+  p.critSpeedUntil = 0;
 }
 
 function damage(w: World, victim: Plane, amount: number, killerId: string | null, weapon: Weapon): void {
@@ -328,11 +332,12 @@ export function speedMult(w: World, p: Plane): number {
   if ((p.perk?.kind === 'overdrive' && w.time < p.perk.until) || w.time < (p.overdriveUntil ?? 0)) m *= 1.35;
   if (w.flags.some((f) => f.carrier === p.id)) m *= CARRIER_SPEED_MULT;
   if (w.time < (p.birdSlowUntil ?? 0)) m *= 0.58;
+  if (w.time < (p.critSpeedUntil ?? 0)) m *= 0.7;
   return m;
 }
 
 /** Pure flight model: steering, throttle, aerodynamic grip and momentum drift. Shared with client-side prediction. */
-export function movePlane(p: Plane, input: Input, dt: number, mult: number): void {
+export function movePlane(p: Plane, input: Input, dt: number, mult: number, now: number = 0): void {
   const stats = PLANES[p.type];
   if (input.aim !== null && Number.isFinite(input.aim)) {
     // Smooth angular velocity: instead of snapping to max turn rate instantly,
@@ -344,7 +349,9 @@ export function movePlane(p: Plane, input: Input, dt: number, mult: number): voi
     // Scale down turn rate when the angle difference is small (fine-tuning control)
     // and ramp up smoothly as the stick is pushed further from current heading
     const steerFrac = Math.min(1, absDiff / 1.2); // 0..1 based on how far the target is
-    const smoothedRate = stats.turnRate * (0.3 + 0.7 * steerFrac); // min 30% turn rate for responsiveness
+    let turnMult = 1;
+    if (now > 0 && now < (p.critTurnUntil ?? 0)) turnMult = 0.45;
+    const smoothedRate = stats.turnRate * (0.3 + 0.7 * steerFrac) * turnMult; // min 30% turn rate for responsiveness
 
     const targetAngle = turnTowards(p.angle, input.aim, smoothedRate * dt);
     const angleMoved = angleDiff(p.angle, targetAngle);
@@ -418,6 +425,8 @@ function activateSpecial(w: World, p: Plane): void {
       p.dashUntil = w.time + DASH_TIME;
       break;
     case 'flare':
+      if ((p.flares ?? 0) <= 0) { p.specialCd = 0; return; }
+      p.flares = (p.flares ?? 0) - 1;
       p.flareUntil = w.time + FLARE_TIME;
       for (const m of w.missiles) if (m.target === p.id) m.target = null;
       break;
@@ -451,7 +460,7 @@ function stepPlane(w: World, p: Plane, input: Input, dt: number): void {
     if (!w.ended && w.time >= p.respawnAt) spawnPlane(w, p);
     return;
   }
-  movePlane(p, input, dt, speedMult(w, p));
+  movePlane(p, input, dt, speedMult(w, p), w.time);
   if (collideObstacles(p, w.obstacles)) {
     damage(w, p, CRASH_DAMAGE, null, 'crash');
     w.events.push({ t: 'hit', x: p.x, y: p.y, dmg: CRASH_DAMAGE });
@@ -485,7 +494,11 @@ function stepPlane(w: World, p: Plane, input: Input, dt: number): void {
 
   // Guns (with stackable in-match weaponLevel 1..4)
   p.fireCd -= dt;
-  if (input.fire && p.fireCd <= 0) {
+  // Gun heat: accumulates while firing, cools while idle; overheats block firing.
+  p.heat = Math.max(0, (p.heat ?? 0) - dt * 0.35);
+  const overheated = (p.heat ?? 0) >= 1;
+  if (overheated) p.fireCd = Math.max(p.fireCd, 0.4);
+  if (input.fire && p.fireCd <= 0 && !overheated) {
     const isTwin = p.perk?.kind === 'twin_vulcan' && w.time < p.perk.until;
     const overdrive = w.time < (p.overdriveUntil ?? 0) || (p.perk?.kind === 'overdrive' && w.time < p.perk.until);
     const wpnLv = Math.max(1, Math.min(MAX_WEAPON_LEVEL, (p.weaponLevel ?? 1) + (isTwin ? 1 : 0)));
@@ -532,6 +545,7 @@ function stepPlane(w: World, p: Plane, input: Input, dt: number): void {
       spawnShot(-outer, -0.105, 0.65);
       spawnShot(outer, 0.105, 0.65);
     }
+    p.heat = (p.heat ?? 0) + 0.09;
   }
 
   // Missiles
@@ -657,6 +671,47 @@ export function findAutoFireTarget(w: World, p: Plane): AutoFireTarget | null {
   return best;
 }
 
+function stepRamming(w: World, dt: number): void {
+  const planes = w.planes;
+  for (let i = 0; i < planes.length; i++) {
+    const a = planes[i];
+    if (!a.alive) continue;
+    for (let j = i + 1; j < planes.length; j++) {
+      const b = planes[j];
+      if (!b.alive) continue;
+      if (a.team >= 0 && a.team === b.team) continue; // no friendly ramming
+      const sa = PLANES[a.type].radius;
+      const sb = PLANES[b.type].radius;
+      const minD = sa + sb;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const d = Math.hypot(dx, dy);
+      if (d > minD || d < 1) continue;
+      // Damage both
+      const dmg = 12;
+      damage(w, a, dmg, b.id, 'crash');
+      damage(w, b, dmg, a.id, 'crash');
+      // Knockback
+      const nx = dx / d;
+      const ny = dy / d;
+      const impulse = 180;
+      a.vx = (a.vx ?? 0) - nx * impulse;
+      a.vy = (a.vy ?? 0) - ny * impulse;
+      b.vx = (b.vx ?? 0) + nx * impulse;
+      b.vy = (b.vy ?? 0) + ny * impulse;
+      a.hitFlashUntil = w.time + 0.15;
+      b.hitFlashUntil = w.time + 0.15;
+      w.events.push({ t: 'explode', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, big: false });
+      // Separate
+      const overlap = minD - d;
+      a.x -= nx * overlap * 0.5;
+      a.y -= ny * overlap * 0.5;
+      b.x += nx * overlap * 0.5;
+      b.y += ny * overlap * 0.5;
+    }
+  }
+}
+
 function stepProjectiles(w: World, dt: number): void {
   const planes = w.planes;
   // Bullets
@@ -676,6 +731,11 @@ function stepProjectiles(w: World, dt: number): void {
       const r = PLANES[p.type].radius;
       if (dist2(b.x, b.y, p.x, p.y) <= r * r) {
         damage(w, p, b.dmg, b.owner, b.flak ? 'flak' : 'gun');
+        // Critical hit chance: impair turning or speed briefly
+        if (rnd(w) < 0.22) {
+          if (rnd(w) < 0.5) p.critSpeedUntil = w.time + 2.2;
+          else p.critTurnUntil = w.time + 2.2;
+        }
         // Kinetic micro-impulse from projectile impact
         const bSpd = Math.hypot(b.vx, b.vy) || 1;
         p.vx = (p.vx ?? 0) + (b.vx / bSpd) * 16;
@@ -811,6 +871,8 @@ function stepProjectiles(w: World, dt: number): void {
       if (dist2(m.x, m.y, p.x, p.y) <= r * r) {
         const dmg = m.returned ? MISSILE_RETURN_DAMAGE : MISSILE_DAMAGE;
         damage(w, p, dmg, m.owner, 'missile');
+        // Critical hit: missile impact impairs speed
+        p.critSpeedUntil = w.time + 3.0;
         p.speed *= 0.88; // shockwave impact slows victim momentarily
         // Heavy kinetic knockback impulse pushing along missile velocity vector
         const pushImpulse = 140;
@@ -1144,6 +1206,7 @@ export function step(w: World, inputs: Record<string, Input | undefined>, dt = D
   w.tick++;
   w.time += dt;
   for (const p of w.planes) stepPlane(w, p, inputs[p.id] ?? IDLE_INPUT, dt);
+  stepRamming(w, dt);
   stepProjectiles(w, dt);
   stepPickups(w);
   stepCrates(w, dt);

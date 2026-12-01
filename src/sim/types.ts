@@ -57,6 +57,14 @@ export interface Plane {
   weaponLevel?: number;
   /** World time until bird-strike engine slowdown expires. */
   birdSlowUntil?: number;
+  /** Flare charges (consumable). */
+  flares?: number;
+  /** Gun heat (0..1). Overheats at 1, must cool to fire. */
+  heat?: number;
+  /** Critical hit: turning impaired until this time. */
+  critTurnUntil?: number;
+  /** Critical hit: speed impaired until this time. */
+  critSpeedUntil?: number;
 }
 
 export type AirDropPerk = 'twin_vulcan' | 'energy_shield' | 'cluster_missile' | 'overdrive';

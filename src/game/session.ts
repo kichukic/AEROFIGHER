@@ -174,7 +174,7 @@ export class RemoteSession implements GameSession {
     if (this.pred && me?.alive && !this.world.ended) {
       // Predict with the server's latest speed modifiers (boost/dash/flag) for our plane.
       const mult = speedMult(this.world, me);
-      movePlane(this.pred, this.input, Math.min(realDt, 0.1), mult);
+      movePlane(this.pred, this.input, Math.min(realDt, 0.1), mult, this.world.time);
       collideObstacles(this.pred, this.world.obstacles);
     }
     const out = this.pending;
