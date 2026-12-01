@@ -1,8 +1,8 @@
-import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Controls } from '../game/Controls';
 import { playSfx } from '../game/audio';
 import { installedVersionName } from '../api/updates';
-import { resetControlsLayout, setOrientation, toggleSound, toggleVibration, useApp } from '../store/app';
+import { resetControlsLayout, setControlsOpacity, setOrientation, setStickMode, toggleSound, toggleVibration, useApp } from '../store/app';
 import { theme } from './ui';
 
 interface SettingsModalProps {
@@ -12,6 +12,8 @@ interface SettingsModalProps {
   onOpenGuide?: () => void;
   onCheckUpdate?: () => void;
 }
+
+const OPACITY_STEPS = [0.4, 0.6, 0.8, 1];
 
 export function SettingsModal({
   visible,
@@ -24,6 +26,8 @@ export function SettingsModal({
   const vibration = useApp((s) => s.vibration);
   const orientation = useApp((s) => s.orientation);
   const isLandscape = orientation === 'landscape';
+  const controlOpacity = useApp((s) => s.controlPrefs.opacity);
+  const stickMode = useApp((s) => s.controlPrefs.stickMode);
 
   const switchOrientation = (target: 'portrait' | 'landscape') => {
     if (sound && target !== orientation) playSfx('special', 0.4);
@@ -45,6 +49,7 @@ export function SettingsModal({
             </Pressable>
           </View>
 
+          <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
           {/* Audio & Haptics */}
           <Text style={styles.sectionLabel}>AUDIO & HAPTICS</Text>
           <View style={styles.row}>
@@ -89,7 +94,7 @@ export function SettingsModal({
 
           {/* Controls Layout */}
           <Text style={styles.sectionLabel}>CONTROLS LAYOUT ({orientation.toUpperCase()})</Text>
-          <Text style={styles.hint}>Drag the joystick, FIRE, MISSILE, special and AUTO buttons wherever you like. Each orientation keeps its own layout.</Text>
+          <Text style={styles.hint}>Move and resize the joystick and every button. Tap one to select it, drag to move, use − / + to resize. Portrait and landscape are saved separately.</Text>
           <View style={styles.row}>
             <Pressable
               onPress={() => {
@@ -106,6 +111,42 @@ export function SettingsModal({
             >
               <Text style={styles.toggleText}>RESET</Text>
             </Pressable>
+          </View>
+
+          {/* Joystick style */}
+          <Text style={styles.sectionLabel}>JOYSTICK</Text>
+          <View style={styles.row}>
+            <Pressable
+              onPress={() => setStickMode('floating')}
+              style={({ pressed }) => [styles.toggleBtn, stickMode === 'floating' ? styles.activeCyan : styles.inactive, pressed && { opacity: 0.75 }]}
+            >
+              <Text style={[styles.toggleText, stickMode === 'floating' && { color: theme.cyan }]}>FLOATING</Text>
+              <Text style={styles.optionSub}>appears under your thumb</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setStickMode('fixed')}
+              style={({ pressed }) => [styles.toggleBtn, stickMode === 'fixed' ? styles.activeGold : styles.inactive, pressed && { opacity: 0.75 }]}
+            >
+              <Text style={[styles.toggleText, stickMode === 'fixed' && { color: theme.accent }]}>FIXED</Text>
+              <Text style={styles.optionSub}>stays where you put it</Text>
+            </Pressable>
+          </View>
+
+          {/* Control opacity */}
+          <Text style={styles.sectionLabel}>BUTTON OPACITY</Text>
+          <View style={styles.row}>
+            {OPACITY_STEPS.map((v) => {
+              const active = Math.abs(controlOpacity - v) < 0.01;
+              return (
+                <Pressable
+                  key={v}
+                  onPress={() => setControlsOpacity(v)}
+                  style={({ pressed }) => [styles.toggleBtn, active ? styles.activeCyan : styles.inactive, pressed && { opacity: 0.75 }]}
+                >
+                  <Text style={[styles.toggleText, active && { color: theme.cyan }]}>{Math.round(v * 100)}%</Text>
+                </Pressable>
+              );
+            })}
           </View>
 
           {/* Help & Updates (home screen only) */}
@@ -138,6 +179,8 @@ export function SettingsModal({
             ) : null}
           </View>
           ) : null}
+
+          </ScrollView>
 
           <Pressable onPress={onClose} style={({ pressed }) => [styles.doneBtn, pressed && { opacity: 0.85 }]}>
             <Text style={styles.doneBtnText}>DONE</Text>
@@ -182,6 +225,7 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 420,
+    maxHeight: '96%',
     backgroundColor: '#071326',
     borderRadius: 16,
     borderWidth: 1.5,
@@ -223,6 +267,16 @@ const styles = StyleSheet.create({
     letterSpacing: 1.3,
     marginTop: 10,
     marginBottom: 6,
+  },
+  optionSub: {
+    color: theme.dim,
+    fontSize: 9,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  scroll: {
+    flexGrow: 0,
+    flexShrink: 1,
   },
   hint: {
     color: theme.dim,

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { GestureResponderEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { Input } from '../sim/types';
-import { ControlId, resetControlsLayout, setControlPos, useApp } from '../store/app';
+import { adjustControlSize, ControlId, MAX_CONTROL_SIZE, MIN_CONTROL_SIZE, resetControlsLayout, setControlPos, useApp } from '../store/app';
 
 const STICK_R = 65;
 const FIRE = { r: 46, side: 24, bottom: 48 };
@@ -25,6 +25,14 @@ interface Props {
   editMode?: boolean;
   onDoneEditing?: () => void;
 }
+
+const CONTROL_NAMES: Record<ControlId, string> = {
+  stick: 'JOYSTICK',
+  fire: 'FIRE',
+  missile: 'MISSILE',
+  special: 'SPECIAL',
+  auto: 'AUTO-FIRE',
+};
 
 function clamp(v: number, lo: number, hi: number) {
   return Math.max(lo, Math.min(hi, v));
@@ -51,6 +59,17 @@ export function Controls({
   const isLandscape = width > height;
   const oriKey = isLandscape ? 'landscape' : 'portrait';
   const custom = useApp((s) => s.controlsLayout[oriKey]);
+  const prefs = useApp((s) => s.controlPrefs);
+  const sizes = prefs.sizes[oriKey];
+  const k = (id: ControlId) => sizes[id] ?? 1;
+  const stickR = STICK_R * k('stick');
+  const knobR = 26 * k('stick');
+  const fireR = FIRE.r * k('fire');
+  const misR = MISSILE.r * k('missile');
+  const spR = SPECIAL_R * k('special');
+  const autoR = AUTO_R * k('auto');
+  const fixedStick = prefs.stickMode === 'fixed';
+  const [selected, setSelected] = useState<ControlId | null>(null);
 
   const resolve = (id: ControlId, defX: number, defY: number) => {
     const saved = custom[id];
@@ -66,8 +85,8 @@ export function Controls({
   // In portrait: Right side of screen for right thumb
   const defaultBase = resolve(
     'stick',
-    isLandscape ? 120 : width - 105,
-    isLandscape ? height - 105 : height - 120,
+    isLandscape ? Math.max(120, stickR + 24) : width - Math.max(105, stickR + 24),
+    isLandscape ? height - Math.max(105, stickR + 24) : height - Math.max(120, stickR + 24),
   );
 
   const state = useRef({
@@ -119,13 +138,13 @@ export function Controls({
   };
 
   const baseAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: bxSv.value - STICK_R }, { translateY: bySv.value - STICK_R }],
+    transform: [{ translateX: bxSv.value - stickR }, { translateY: bySv.value - stickR }],
   }));
 
   const knobAnimStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateX: kxSv.value - 26 },
-      { translateY: kySv.value - 26 },
+      { translateX: kxSv.value - knobR },
+      { translateY: kySv.value - knobR },
       { scale: activeSv.value ? 1.08 : 0.85 },
     ],
   }));
@@ -159,7 +178,7 @@ export function Controls({
       const dx = s.knob.x - s.base.x;
       const dy = s.knob.y - s.base.y;
       const dist = Math.hypot(dx, dy);
-      const rawMag = Math.min(1, dist / STICK_R);
+      const rawMag = Math.min(1, dist / stickR);
       const DEADZONE = 0.14; // Clean deadzone to prevent micro-drift
       if (rawMag > DEADZONE) {
         const norm = (rawMag - DEADZONE) / (1 - DEADZONE);
@@ -197,12 +216,14 @@ export function Controls({
       const t = e.nativeEvent.changedTouches[0];
       if (!t) return;
       const targets: { id: ControlId; c: { x: number; y: number }; r: number }[] = [
-        { id: 'fire', c: fireC, r: FIRE.r },
-        { id: 'missile', c: misC, r: MISSILE.r },
-        { id: 'special', c: spC, r: SPECIAL_R },
-        { id: 'auto', c: autoC, r: AUTO_R },
-        { id: 'stick', c: defaultBase, r: STICK_R },
+        { id: 'fire', c: fireC, r: fireR },
+        { id: 'missile', c: misC, r: misR },
+        { id: 'special', c: spC, r: spR },
+        { id: 'auto', c: autoC, r: autoR },
+        { id: 'stick', c: defaultBase, r: stickR },
       ];
+      // Tapping empty space deselects, so size changes then apply to every control.
+      setSelected(targets.find((item) => inCircle(t.pageX, t.pageY, item.c, item.r))?.id ?? null);
       for (const item of targets) {
         if (inCircle(t.pageX, t.pageY, item.c, item.r)) {
           dragRef.current = {
@@ -232,17 +253,27 @@ export function Controls({
       const id = String(t.identifier);
       const x = t.pageX;
       const y = t.pageY;
-      if (inCircle(x, y, autoC, AUTO_R)) {
+      if (inCircle(x, y, autoC, autoR)) {
         if (!s.autoToggledIds.has(id)) {
           s.autoToggledIds.add(id);
           onToggleAutoFire?.();
         }
-      } else if (inCircle(x, y, fireC, FIRE.r)) {
+      } else if (inCircle(x, y, fireC, fireR)) {
         s.fireIds.add(id);
-      } else if (inCircle(x, y, misC, MISSILE.r)) {
+      } else if (inCircle(x, y, misC, misR)) {
         s.missileIds.add(id);
-      } else if (inCircle(x, y, spC, SPECIAL_R)) {
+      } else if (inCircle(x, y, spC, spR)) {
         s.specialIds.add(id);
+      } else if (fixedStick) {
+        // Fixed joystick: only grabs touches near its resting spot, and the base never moves.
+        const dx = x - defaultBase.x;
+        const dy = y - defaultBase.y;
+        const d = Math.hypot(dx, dy);
+        if (s.stickId === null && d <= stickR * 1.6) {
+          s.stickId = id;
+          s.base = { x: defaultBase.x, y: defaultBase.y };
+          s.knob = d > stickR ? { x: defaultBase.x + (dx / d) * stickR, y: defaultBase.y + (dy / d) * stickR } : { x, y };
+        }
       } else {
         // Activate joystick on the stick's side of the screen (supports custom stick placement)
         const isStickSide = defaultBase.x < width * 0.5 ? x < width * 0.62 : x > width * 0.38;
@@ -289,10 +320,10 @@ export function Controls({
 
         // Clamped knob with firmly anchored base (NEVER slide the base!)
         // This ensures 100% predictable steering: reversing direction is instant and doesn't orbit.
-        if (d > STICK_R) {
+        if (d > stickR) {
           s.knob = {
-            x: s.base.x + (dx / d) * STICK_R,
-            y: s.base.y + (dy / d) * STICK_R,
+            x: s.base.x + (dx / d) * stickR,
+            y: s.base.y + (dy / d) * stickR,
           };
         } else {
           s.knob = { x: stickTouch.x, y: stickTouch.y };
@@ -308,17 +339,17 @@ export function Controls({
     // 2. Synchronize non-stick touches with buttons (handles finger sliding / rolling)
     for (const [id, pt] of activeTouches.entries()) {
       if (id === s.stickId) continue;
-      if (inCircle(pt.x, pt.y, fireC, FIRE.r)) {
+      if (inCircle(pt.x, pt.y, fireC, fireR)) {
         s.fireIds.add(id);
       } else {
         s.fireIds.delete(id);
       }
-      if (inCircle(pt.x, pt.y, misC, MISSILE.r)) {
+      if (inCircle(pt.x, pt.y, misC, misR)) {
         s.missileIds.add(id);
       } else {
         s.missileIds.delete(id);
       }
-      if (inCircle(pt.x, pt.y, spC, SPECIAL_R)) {
+      if (inCircle(pt.x, pt.y, spC, spR)) {
         s.specialIds.add(id);
       } else {
         s.specialIds.delete(id);
@@ -391,7 +422,8 @@ export function Controls({
       onResponderEnd={onEnd}
       onResponderTerminate={onEnd}
     >
-      {/* Dynamic Floating Flight Joystick */}
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: editMode ? 1 : prefs.opacity }]}>
+      {/* Flight Joystick (floating or fixed) */}
       <Animated.View
         pointerEvents="none"
         style={[
@@ -399,24 +431,30 @@ export function Controls({
           {
             left: 0,
             top: 0,
+            width: stickR * 2,
+            height: stickR * 2,
+            borderRadius: stickR,
             opacity: editMode ? 0.95 : view.active ? 1 : 0.45,
             borderColor: editMode ? '#ffd23f' : view.active ? '#4cc9f0' : 'rgba(255,255,255,0.3)',
-            borderStyle: editMode ? 'dashed' : 'solid',
+            borderStyle: editMode && selected !== 'stick' ? 'dashed' : 'solid',
+            borderWidth: editMode && selected === 'stick' ? 4 : 2.5,
             backgroundColor: view.active ? 'rgba(76,201,240,0.12)' : 'rgba(0,0,0,0.22)',
           },
           baseAnimStyle,
         ]}
       >
         {/* Cardinal tick marks */}
-        <View style={[styles.tick, { top: 3, left: STICK_R - 1, width: 2, height: 7 }]} />
-        <View style={[styles.tick, { bottom: 3, left: STICK_R - 1, width: 2, height: 7 }]} />
-        <View style={[styles.tick, { left: 3, top: STICK_R - 1, width: 7, height: 2 }]} />
-        <View style={[styles.tick, { right: 3, top: STICK_R - 1, width: 7, height: 2 }]} />
+        <View style={[styles.tick, { top: 3, left: stickR - 1, width: 2, height: 7 }]} />
+        <View style={[styles.tick, { bottom: 3, left: stickR - 1, width: 2, height: 7 }]} />
+        <View style={[styles.tick, { left: 3, top: stickR - 1, width: 7, height: 2 }]} />
+        <View style={[styles.tick, { right: 3, top: stickR - 1, width: 7, height: 2 }]} />
         <View style={styles.centerDot} />
-        {!view.active ? <Text style={styles.steerLabel}>TOUCH TO STEER</Text> : null}
+        {!view.active ? (
+          <Text style={[styles.steerLabel, { bottom: stickR - 22 }]}>{fixedStick ? 'STEER' : 'TOUCH TO STEER'}</Text>
+        ) : null}
       </Animated.View>
 
-      {/* Dynamic knob */}
+      {/* Knob */}
       <Animated.View
         pointerEvents="none"
         style={[
@@ -424,6 +462,9 @@ export function Controls({
           {
             left: 0,
             top: 0,
+            width: knobR * 2,
+            height: knobR * 2,
+            borderRadius: knobR,
             opacity: view.active ? 1 : 0.5,
             borderColor: view.active ? '#4cc9f0' : 'rgba(255,255,255,0.7)',
             backgroundColor: view.active ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.55)',
@@ -431,25 +472,29 @@ export function Controls({
           knobAnimStyle,
         ]}
       >
-        <View style={styles.knobInner} />
+        <View style={[styles.knobInner, { width: 20 * k('stick'), height: 20 * k('stick'), borderRadius: 10 * k('stick') }]} />
       </Animated.View>
+
+      {/* Fire */}
       <View
         pointerEvents="none"
         style={[
           styles.btn,
           {
-            width: FIRE.r * 2,
-            height: FIRE.r * 2,
-            borderRadius: FIRE.r,
-            left: fireC.x - FIRE.r,
-            top: fireC.y - FIRE.r,
+            width: fireR * 2,
+            height: fireR * 2,
+            borderRadius: fireR,
+            left: fireC.x - fireR,
+            top: fireC.y - fireR,
             borderColor: autoFiring ? '#ff4d4d' : undefined,
           },
           (view.fire || autoFiring) && styles.btnDown,
+          editMode && (selected === 'fire' ? styles.editSelected : styles.editIdle),
         ]}
       >
-        <Text style={[styles.btnText, { fontSize: 13 }]}>{autoFiring ? 'TRACKING' : 'FIRE'}</Text>
+        <Text style={[styles.btnText, { fontSize: 13 * k('fire') }]}>{autoFiring ? 'TRACKING' : 'FIRE'}</Text>
       </View>
+
       {/* Auto-Fire Toggle */}
       <View
         pointerEvents="none"
@@ -457,73 +502,107 @@ export function Controls({
           styles.btn,
           styles.autoBtn,
           {
-            width: AUTO_R * 2,
-            height: AUTO_R * 2,
-            borderRadius: AUTO_R,
-            left: autoC.x - AUTO_R,
-            top: autoC.y - AUTO_R,
+            width: autoR * 2,
+            height: autoR * 2,
+            borderRadius: autoR,
+            left: autoC.x - autoR,
+            top: autoC.y - autoR,
             borderColor: autoFiring ? '#ff4d4d' : autoFire ? '#00f5d4' : 'rgba(255,255,255,0.3)',
             backgroundColor: autoFiring ? 'rgba(255,77,77,0.35)' : autoFire ? 'rgba(0,245,212,0.22)' : 'rgba(10,25,45,0.6)',
           },
+          editMode && (selected === 'auto' ? styles.editSelected : styles.editIdle),
         ]}
       >
-        <Text style={[styles.btnTextSmall, { fontSize: 10, fontWeight: '900', color: autoFiring ? '#ff4d4d' : autoFire ? '#00f5d4' : 'rgba(255,255,255,0.45)' }]}>
+        <Text style={[styles.btnTextSmall, { fontSize: 10 * k('auto'), fontWeight: '900', color: autoFiring ? '#ff4d4d' : autoFire ? '#00f5d4' : 'rgba(255,255,255,0.45)' }]}>
           {autoFiring ? 'TARGET' : 'AUTO'}
         </Text>
-        <Text style={[styles.btnTextSmall, { fontSize: 8, color: autoFiring ? '#ffb703' : autoFire ? '#00f5d4' : 'rgba(255,255,255,0.35)' }]}>
+        <Text style={[styles.btnTextSmall, { fontSize: 8 * k('auto'), color: autoFiring ? '#ffb703' : autoFire ? '#00f5d4' : 'rgba(255,255,255,0.35)' }]}>
           {autoFiring ? 'ENGAGED' : autoFire ? 'ON' : 'OFF'}
         </Text>
       </View>
+
+      {/* Missile */}
       <View
         pointerEvents="none"
         style={[
           styles.btn, styles.missileBtn,
           {
-            width: MISSILE.r * 2,
-            height: MISSILE.r * 2,
-            borderRadius: MISSILE.r,
-            left: misC.x - MISSILE.r,
-            top: misC.y - MISSILE.r,
+            width: misR * 2,
+            height: misR * 2,
+            borderRadius: misR,
+            left: misC.x - misR,
+            top: misC.y - misR,
             borderColor: hasMissileLock && missiles > 0 ? '#ff3b3b' : undefined,
             backgroundColor: hasMissileLock && missiles > 0 ? 'rgba(255,59,59,0.35)' : undefined,
           },
           view.missile && styles.btnDown, missiles === 0 && styles.btnEmpty,
+          editMode && (selected === 'missile' ? styles.editSelected : styles.editIdle),
         ]}
       >
-        <Text style={[styles.btnTextSmall, hasMissileLock && missiles > 0 ? { color: '#ffb703', fontWeight: '900' } : null]}>
+        <Text style={[styles.btnTextSmall, { fontSize: 12 * k('missile') }, hasMissileLock && missiles > 0 ? { color: '#ffb703', fontWeight: '900' } : null]}>
           {hasMissileLock && missiles > 0 ? 'LOCK' : 'MISSILE'}
         </Text>
-        <Text style={styles.btnTextSmall}>{missiles}</Text>
+        <Text style={[styles.btnTextSmall, { fontSize: 12 * k('missile') }]}>{missiles}</Text>
       </View>
+
+      {/* Special */}
       <View
         pointerEvents="none"
         style={[
           styles.btn, styles.specialBtn,
-          { width: SPECIAL_R * 2, height: SPECIAL_R * 2, borderRadius: SPECIAL_R, left: spC.x - SPECIAL_R, top: spC.y - SPECIAL_R },
+          { width: spR * 2, height: spR * 2, borderRadius: spR, left: spC.x - spR, top: spC.y - spR },
           view.special && styles.btnDown, specialCd > 0 && styles.btnEmpty,
+          editMode && (selected === 'special' ? styles.editSelected : styles.editIdle),
         ]}
       >
         {specialCd > 0 ? (
           <View style={[styles.cdFill, { height: `${Math.min(100, (specialCd / specialMax) * 100)}%` }]} />
         ) : null}
-        <Text style={styles.btnTextSmall}>
-          {specialLabel}
-        </Text>
-        {specialCd > 0 ? <Text style={styles.btnTextSmall}>{Math.ceil(specialCd)}</Text> : null}
+        <Text style={[styles.btnTextSmall, { fontSize: 12 * k('special') }]}>{specialLabel}</Text>
+        {specialCd > 0 ? <Text style={[styles.btnTextSmall, { fontSize: 12 * k('special') }]}>{Math.ceil(specialCd)}</Text> : null}
+      </View>
       </View>
 
       {editMode ? (
         <View style={styles.editBar}>
-          <Text style={styles.editTitle}>DRAG BUTTONS OR JOYSTICK ANYWHERE</Text>
+          <Text style={styles.editTitle}>TAP TO SELECT · DRAG TO MOVE</Text>
           <View style={styles.editActions}>
             <Pressable
-              onPress={() => resetControlsLayout(oriKey)}
+              onPress={() => adjustControlSize(oriKey, selected, -0.1)}
+              disabled={selected ? k(selected) <= MIN_CONTROL_SIZE : false}
+              hitSlop={6}
+              style={({ pressed }) => [styles.sizeBtn, pressed && { opacity: 0.6 }]}
+            >
+              <Text style={styles.sizeBtnText}>−</Text>
+            </Pressable>
+            <View style={styles.sizeReadout}>
+              <Text style={styles.sizeLabel}>{selected ? CONTROL_NAMES[selected] : 'ALL CONTROLS'}</Text>
+              <Text style={styles.sizeValue}>{selected ? `${Math.round(k(selected) * 100)}%` : 'SIZE'}</Text>
+            </View>
+            <Pressable
+              onPress={() => adjustControlSize(oriKey, selected, 0.1)}
+              disabled={selected ? k(selected) >= MAX_CONTROL_SIZE : false}
+              hitSlop={6}
+              style={({ pressed }) => [styles.sizeBtn, pressed && { opacity: 0.6 }]}
+            >
+              <Text style={styles.sizeBtnText}>+</Text>
+            </Pressable>
+          </View>
+          <View style={styles.editActions}>
+            <Pressable
+              onPress={() => {
+                resetControlsLayout(oriKey);
+                setSelected(null);
+              }}
               style={({ pressed }) => [styles.editBtn, styles.editBtnReset, pressed && { opacity: 0.7 }]}
             >
               <Text style={styles.editBtnText}>RESET</Text>
             </Pressable>
             <Pressable
-              onPress={onDoneEditing}
+              onPress={() => {
+                setSelected(null);
+                onDoneEditing?.();
+              }}
               style={({ pressed }) => [styles.editBtn, styles.editBtnSave, pressed && { opacity: 0.8 }]}
             >
               <Text style={[styles.editBtnText, { color: '#040d1a' }]}>SAVE & DONE</Text>
@@ -603,9 +682,25 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   editTitle: { color: '#ffd23f', fontSize: 11, fontWeight: '900', letterSpacing: 1 },
-  editActions: { flexDirection: 'row', gap: 10 },
+  editActions: { flexDirection: 'row', gap: 10, alignItems: 'center' },
   editBtn: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 8 },
   editBtnReset: { backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)' },
   editBtnSave: { backgroundColor: '#00f5d4' },
+  editSelected: { borderColor: '#ffd23f', borderWidth: 4, borderStyle: 'solid' },
+  editIdle: { borderColor: 'rgba(255,210,63,0.7)', borderStyle: 'dashed' },
+  sizeBtn: {
+    width: 40,
+    height: 34,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255,210,63,0.16)',
+    borderWidth: 1.5,
+    borderColor: '#ffd23f',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sizeBtnText: { color: '#ffd23f', fontSize: 20, fontWeight: '900', lineHeight: 24 },
+  sizeReadout: { minWidth: 110, alignItems: 'center', justifyContent: 'center' },
+  sizeLabel: { color: '#e2e8f0', fontSize: 11, fontWeight: '900', letterSpacing: 0.8 },
+  sizeValue: { color: '#ffd23f', fontSize: 13, fontWeight: '900' },
   editBtnText: { color: '#ffffff', fontSize: 11, fontWeight: '900', letterSpacing: 0.8 },
 });
