@@ -28,7 +28,7 @@ export interface LobbyState {
 // ---- Discovery (UDP) ----
 export type DiscoveryMsg =
   | { tag: typeof DISCOVERY_TAG; t: 'probe'; v: number }
-  | { tag: typeof DISCOVERY_TAG; t: 'announce'; v: number; name: string; mode: string; players: number; max: number; port: number; open: boolean };
+  | { tag: typeof DISCOVERY_TAG; t: 'announce'; v: number; name: string; mode: string; players: number; max: number; port: number; open: boolean; code?: string };
 
 // ---- Game connection (TCP, newline-delimited JSON) ----
 export type ClientMsg =

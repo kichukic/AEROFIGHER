@@ -415,14 +415,14 @@ describe('weapon upgrades', () => {
     step(w, { a: go({ fire: true }) });
     expect(w.bullets.length).toBe(2);
 
-    // Collect weapon pickup -> Lv 3 (3 bullets)
+    // Collect weapon pickup -> Lv 3 (still 2 rails, higher level boosts stats)
     w.bullets = [];
     w.pickups.push({ id: 902, kind: 'weapon', x: a.x, y: a.y });
     step(w, {});
     expect(a.weaponLevel).toBe(3);
     a.fireCd = 0;
     step(w, { a: go({ fire: true }) });
-    expect(w.bullets.length).toBe(3);
+    expect(w.bullets.length).toBe(2);
 
     // Collect weapon pickup -> Lv 4 (4 bullets, capped at 4)
     w.bullets = [];
@@ -434,7 +434,7 @@ describe('weapon upgrades', () => {
     expect(a.weaponLevel).toBe(4);
     a.fireCd = 0;
     step(w, { a: go({ fire: true }) });
-    expect(w.bullets.length).toBe(4);
+    expect(w.bullets.length).toBe(2);
   });
 
   test('bird strike blasts fire and slows down the plane', () => {
@@ -451,5 +451,34 @@ describe('weapon upgrades', () => {
     expect(w.events.some((e) => e.t === 'explode')).toBe(true);
     expect(a.birdSlowUntil).toBeGreaterThan(w.time);
     expect(a.speed).toBeLessThan(speedBefore * 0.7);
+  });
+
+  test('king of the hill awards caps inside center zone and picks winner', () => {
+    const w = createWorld(configFor('kh', 'farmland', { captureLimit: 1 }), two('fighter'));
+    const [a, b] = w.planes;
+    a.x = w.config.arenaW / 2;
+    a.y = w.config.arenaH / 2;
+    b.x = 100;
+    b.y = 100;
+    for (let i = 0; i < 65; i++) {
+      a.x = w.config.arenaW / 2;
+      a.y = w.config.arenaH / 2;
+      step(w, {});
+    }
+    expect(a.caps).toBeGreaterThanOrEqual(1);
+    expect(w.ended).toBe(true);
+    expect(w.winner).toBe('a');
+  });
+
+  test('escort mode spawns VIP with 3x HP and ends if VIP dies', () => {
+    const w = createWorld(configFor('escort', 'farmland'), two('fighter'));
+    const vip = w.planes.find((p) => p.id === w.vipId);
+    expect(vip).toBeDefined();
+    expect(vip!.hp).toBe(PLANES.fighter.hp * 3);
+    vip!.alive = false;
+    vip!.respawnAt = w.time + 5;
+    step(w, {});
+    expect(w.ended).toBe(true);
+    expect(w.winnerTeam).toBe(1);
   });
 });

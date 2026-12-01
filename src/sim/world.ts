@@ -20,7 +20,6 @@ import {
   PlayerSlot,
   SupplyCrate,
   Weapon,
-  Weather,
   World,
 } from './types';
 
@@ -90,7 +89,7 @@ function newPlane(w: World, s: PlayerSlot): Plane {
     x: 0, y: 0, angle: 0, speed: stats.minSpeed, hp: stats.hp, alive: true, respawnAt: 0,
     vx: 0, vy: 0, bank: 0, hitFlashUntil: 0,
     fireCd: 0, missileCd: 0, missiles: stats.missiles, specialCd: 0, shieldUntil: 0, boostUntil: 0,
-    dashUntil: 0, flareUntil: 0, spawnProtectUntil: 0, outOfBoundsTime: 0, inCloud: false, heat: 0,
+    dashUntil: 0, flareUntil: 0, spawnProtectUntil: 0, outOfBoundsTime: 0, inCloud: false, heat: 0, stunUntil: 0, railgunUntil: 0,
     kills: 0, deaths: 0, caps: 0, streak: 0, lastKillTime: 0, multiKills: 0, weaponLevel: 1, flares: (s.type === 'fighter' || s.type === 'stealth') ? 2 : 0,
   };
 }
@@ -155,8 +154,8 @@ export function createWorld(config: MatchConfig, slots: PlayerSlot[], seed = 123
     obstacles: map.obstacles.map((o: Obstacle, i: number) => ({ ...o, hp: 60, maxHp: 60, vx: (i % 3 === 0) ? 25 : 0, vy: (i % 3 === 1) ? 20 : 0 })),
     clouds: createClouds(config),
     birds: createBirds(config, seed),
-    weather: (['clear', 'rain', 'storm', 'fog'] as const)[Math.abs(seed) % 4] as Weather,
     nextId: 1,
+    vipId: null,
     nextPickupAt: 2,
     nextCrateAt: 14,
     seed,
@@ -179,6 +178,10 @@ export function createWorld(config: MatchConfig, slots: PlayerSlot[], seed = 123
     const p = newPlane(w, s);
     w.planes.push(p);
     spawnPlane(w, p);
+  }
+  if (config.mode === 'escort') {
+    const vip = w.planes.find((pp) => pp.team === 0) ?? w.planes[0];
+    if (vip) { vip.vip = true; vip.hp *= 3; w.vipId = vip.id; }
   }
   return w;
 }
@@ -246,6 +249,8 @@ function spawnPlane(w: World, p: Plane): void {
   p.heat = 0;
   p.critTurnUntil = 0;
   p.critSpeedUntil = 0;
+  p.stunUntil = 0;
+  p.railgunUntil = 0;
 }
 
 function damage(w: World, victim: Plane, amount: number, killerId: string | null, weapon: Weapon): void {
@@ -335,6 +340,7 @@ export function speedMult(w: World, p: Plane): number {
   if (w.flags.some((f) => f.carrier === p.id)) m *= CARRIER_SPEED_MULT;
   if (w.time < (p.birdSlowUntil ?? 0)) m *= 0.58;
   if (w.time < (p.critSpeedUntil ?? 0)) m *= 0.7;
+  if (w.time < (p.stunUntil ?? 0)) m = 0;
   return m;
 }
 
@@ -500,7 +506,7 @@ function stepPlane(w: World, p: Plane, input: Input, dt: number): void {
   p.heat = Math.max(0, (p.heat ?? 0) - dt * 0.35);
   const overheated = (p.heat ?? 0) >= 1;
   if (overheated) p.fireCd = Math.max(p.fireCd, 0.4);
-  if (input.fire && p.fireCd <= 0 && !overheated) {
+  if (input.fire && p.fireCd <= 0 && !overheated && w.time >= (p.stunUntil ?? 0)) {
     const isTwin = p.perk?.kind === 'twin_vulcan' && w.time < p.perk.until;
     const overdrive = w.time < (p.overdriveUntil ?? 0) || (p.perk?.kind === 'overdrive' && w.time < p.perk.until);
     const wpnLv = Math.max(1, Math.min(MAX_WEAPON_LEVEL, (p.weaponLevel ?? 1) + (isTwin ? 1 : 0)));
@@ -530,29 +536,20 @@ function stepPlane(w: World, p: Plane, input: Input, dt: number): void {
 
     if (wpnLv === 1) {
       spawnShot(0, 0);
-    } else if (wpnLv === 2) {
-      const off = stats.radius * 0.58;
-      spawnShot(-off, 0, 0.85);
-      spawnShot(off, 0, 0.85);
-    } else if (wpnLv === 3) {
-      const off = stats.radius * 0.65;
-      spawnShot(0, 0, 0.85);
-      spawnShot(-off, -0.085, 0.72);
-      spawnShot(off, 0.085, 0.72);
     } else {
-      const inner = stats.radius * 0.36;
-      const outer = stats.radius * 0.78;
-      spawnShot(-inner, 0, 0.75);
-      spawnShot(inner, 0, 0.75);
-      spawnShot(-outer, -0.105, 0.65);
-      spawnShot(outer, 0.105, 0.65);
+      // Cap at two parallel rails; higher levels boost damage/speed/rate instead.
+      const off = wpnLv >= 4 ? stats.radius * 0.72 : stats.radius * 0.58;
+      const ang = wpnLv >= 3 ? 0.06 : 0;
+      const factor = wpnLv >= 4 ? 0.9 : 0.85;
+      spawnShot(-off, -ang, factor);
+      spawnShot(off, ang, factor);
     }
     p.heat = (p.heat ?? 0) + 0.09;
   }
 
   // Missiles
   p.missileCd -= dt;
-  if (input.missile && p.missileCd <= 0 && p.missiles > 0) {
+  if (input.missile && p.missileCd <= 0 && p.missiles > 0 && w.time >= (p.stunUntil ?? 0)) {
     const isCluster = p.perk?.kind === 'cluster_missile' && w.time < p.perk.until;
     p.missileCd = isCluster ? 0.28 : MISSILE_COOLDOWN;
     p.missiles--;
@@ -573,7 +570,7 @@ function stepPlane(w: World, p: Plane, input: Input, dt: number): void {
 
   // Special ability
   p.specialCd = Math.max(0, p.specialCd - dt);
-  if (input.special && p.specialCd <= 0) activateSpecial(w, p);
+  if (input.special && p.specialCd <= 0 && w.time >= (p.stunUntil ?? 0)) activateSpecial(w, p);
 }
 
 /** Nearest enemy inside the plane's forward lock cone. Planes with active flares or inside clouds can't be locked. */
@@ -582,9 +579,8 @@ export function findLockTarget(w: World, p: Plane): string | null {
   let bestScore = Infinity;
   for (const o of w.planes) {
     if (!o.alive || !isEnemy(w, p.id, p.team, o) || w.time < o.flareUntil || o.inCloud) continue;
-    const lockFactor = w.weather === 'fog' ? 0.5 : w.weather === 'rain' ? 0.75 : w.weather === 'storm' ? 0.85 : 1;
     const d = dist2(p.x, p.y, o.x, o.y);
-    if (d > (MISSILE_LOCK_RANGE * lockFactor) ** 2) continue;
+    if (d > MISSILE_LOCK_RANGE * MISSILE_LOCK_RANGE) continue;
     const a = Math.atan2(o.y - p.y, o.x - p.x);
     const angleOff = Math.abs(angleDiff(p.angle, a));
     if (angleOff > MISSILE_LOCK_CONE / 2) continue;
@@ -629,7 +625,7 @@ export interface AutoFireTarget {
 export function findAutoFireTarget(w: World, p: Plane): AutoFireTarget | null {
   if (!p.alive) return null;
   const stats = PLANES[p.type];
-  const maxRange = stats.bulletSpeed * stats.bulletLife * (w.weather === 'fog' ? 0.7 : w.weather === 'rain' ? 0.85 : 1);
+  const maxRange = stats.bulletSpeed * stats.bulletLife;
   let best: AutoFireTarget | null = null;
   let bestScore = Infinity;
 
@@ -674,6 +670,28 @@ export function findAutoFireTarget(w: World, p: Plane): AutoFireTarget | null {
   return best;
 }
 
+function stepKingOfHill(w: World, dt: number): void {
+  if (w.config.mode !== 'kh') return;
+  const { arenaW, arenaH } = w.config;
+  const cx = arenaW / 2, cy = arenaH / 2, r = 260;
+  for (const p of w.planes) {
+    if (!p.alive) continue;
+    if (Math.hypot(p.x - cx, p.y - cy) > r) continue;
+    // alone in zone?
+    const contested = w.planes.some((o) => o.id !== p.id && o.alive && Math.hypot(o.x - cx, o.y - cy) <= r);
+    if (!contested) {
+      p.caps += dt * 0.5;
+    }
+  }
+}
+
+function stepEscort(w: World, dt: number): void {
+  if (w.config.mode !== 'escort' || !w.vipId) return;
+  const vip = w.planes.find((p) => p.id === w.vipId);
+  if (!vip) return;
+  // VIP death handled by checkEnd
+
+}
 function stepObstacles(w: World, dt: number): void {
   const { arenaW, arenaH } = w.config;
   for (const o of w.obstacles) {
@@ -754,6 +772,7 @@ function stepProjectiles(w: World, dt: number): void {
     let hit = false;
     for (const p of planes) {
       if (!p.alive || !isEnemy(w, b.owner, b.team, p)) continue;
+      if (b.hitIds && b.hitIds.includes(p.id as any)) continue;
       const r = PLANES[p.type].radius;
       if (dist2(b.x, b.y, p.x, p.y) <= r * r) {
         damage(w, p, b.dmg, b.owner, b.flak ? 'flak' : 'gun');
@@ -767,6 +786,13 @@ function stepProjectiles(w: World, dt: number): void {
         p.vx = (p.vx ?? 0) + (b.vx / bSpd) * 16;
         p.vy = (p.vy ?? 0) + (b.vy / bSpd) * 16;
         w.events.push({ t: 'hit', x: b.x, y: b.y, dmg: b.dmg, victim: p.id, dirX: b.vx / bSpd, dirY: b.vy / bSpd });
+        (b.hitIds ??= []).push(p.id as any);
+        const ownerPlane = planes.find((pp) => pp.id === b.owner);
+        const railgun = !!ownerPlane && w.time < (ownerPlane.railgunUntil ?? 0);
+        if (railgun && (b.hitIds.length < 3)) {
+          // pierce through, keep bullet alive
+          continue;
+        }
         hit = true;
         break;
       }
@@ -987,7 +1013,7 @@ function stepPickups(w: World): void {
   });
 }
 
-const CRATE_PERKS: AirDropPerk[] = ['twin_vulcan', 'energy_shield', 'cluster_missile', 'overdrive'];
+const CRATE_PERKS: AirDropPerk[] = ['twin_vulcan', 'energy_shield', 'cluster_missile', 'overdrive', 'emp', 'cluster_bomb', 'railgun'];
 
 function stepCrates(w: World, dt: number): void {
   w.crates = w.crates ?? [];
@@ -1032,24 +1058,54 @@ function stepCrates(w: World, dt: number): void {
         if (c.perk === 'energy_shield') p.shieldUntil = Math.max(p.shieldUntil, w.time + 12);
         if (c.perk === 'cluster_missile') p.missiles = Math.min(PLANES[p.type].missiles + 4, p.missiles + 4);
         if (c.perk === 'overdrive') p.boostUntil = Math.max(p.boostUntil, w.time + 10);
+        if (c.perk === 'emp') {
+          for (const o of w.planes) {
+            if (o.id === p.id || !o.alive) continue;
+            if (isEnemy(w, p.id, p.team, o)) o.stunUntil = Math.max(o.stunUntil ?? 0, w.time + 3.5);
+          }
+        }
+        if (c.perk === 'cluster_bomb') {
+          for (const o of w.planes) {
+            if (o.id === p.id || !o.alive) continue;
+            if (!isEnemy(w, p.id, p.team, o)) continue;
+            const d = Math.hypot(o.x - p.x, o.y - p.y);
+            if (d <= 420) {
+              damage(w, o, 28, p.id, 'crash');
+              w.events.push({ t: 'explode', x: o.x, y: o.y, big: false });
+            }
+          }
+          w.events.push({ t: 'explode', x: p.x, y: p.y, big: true });
+        }
+        if (c.perk === 'railgun') {
+          p.railgunUntil = Math.max(p.railgunUntil ?? 0, w.time + 12);
+        }
 
         const titles: Record<AirDropPerk, string> = {
           twin_vulcan: 'TWIN VULCAN! 💥',
           energy_shield: 'ENERGY SHIELD! 🛡️',
           cluster_missile: 'CLUSTER MISSILES! 🚀',
           overdrive: 'HYPER OVERDRIVE! ⚡',
+          emp: 'EMP BLAST! ⚡',
+          cluster_bomb: 'CLUSTER BOMB! 💣',
+          railgun: 'RAILGUN! ⚡',
         };
         const subtitles: Record<AirDropPerk, string> = {
           twin_vulcan: 'Dual high-velocity tracer rounds',
           energy_shield: 'Invulnerable forcefield active (12s)',
           cluster_missile: '+4 rapid tracking missiles loaded',
           overdrive: 'Maximum speed & afterburner boost',
+          emp: 'Disables nearby enemies for 3.5s',
+          cluster_bomb: 'Area blast damages all nearby enemies',
+          railgun: 'Piercing shots for 12s',
         };
         const colors: Record<AirDropPerk, string> = {
           twin_vulcan: '#ff4d4d',
           energy_shield: '#00f5d4',
           cluster_missile: '#ffd23f',
           overdrive: '#c77dff',
+          emp: '#a855f7',
+          cluster_bomb: '#ff8800',
+          railgun: '#00ffff',
         };
 
         w.events.push({ t: 'pickup_crate', id: p.id, perk: c.perk, x: c.x, y: c.y });
@@ -1149,24 +1205,36 @@ function stepFlags(w: World): void {
 }
 
 function checkEnd(w: World): void {
+  if (w.ended) return;
   const { mode, killLimit, captureLimit, timeLimit } = w.config;
   let over = w.time >= timeLimit;
   if (mode === 'tdm') {
     if (w.teamScores[0] >= killLimit || w.teamScores[1] >= killLimit) over = true;
   } else if (mode === 'ctf') {
     if (w.teamScores[0] >= captureLimit || w.teamScores[1] >= captureLimit) over = true;
+  } else if (mode === 'kh') {
+    if (w.planes.some((p) => p.caps >= captureLimit)) over = true;
+  } else if (mode === 'escort') {
+    const vip = w.planes.find((p) => p.id === w.vipId);
+    if (!vip || !vip.alive) over = true;
+    else if (w.time >= timeLimit) { over = true; w.winnerTeam = 0; }
   } else if (w.planes.some((p) => p.kills >= killLimit)) {
     over = true;
   }
   if (!over) return;
   w.ended = true;
-  if (isTeamMode(mode)) {
+  if (mode === 'escort') {
+    const vip = w.planes.find((p) => p.id === w.vipId);
+    w.winnerTeam = (!vip || !vip.alive) ? 1 : 0;
+  } else if (isTeamMode(mode)) {
     const [a, b] = w.teamScores;
     w.winnerTeam = a === b ? null : a > b ? 0 : 1;
   } else {
     const sorted = standings(w);
     const top = sorted[0];
-    const tie = sorted[1] && sorted[1].kills === top?.kills && sorted[1].deaths === top.deaths;
+    const tie = mode === 'kh'
+      ? (sorted[1] && Math.abs(sorted[1].caps - (top?.caps ?? 0)) < 0.01)
+      : (sorted[1] && sorted[1].kills === top?.kills && sorted[1].deaths === top.deaths);
     w.winner = top && !tie ? top.id : null;
   }
   w.events.push({ t: 'end', winner: w.winner, winnerTeam: w.winnerTeam });
@@ -1233,6 +1301,8 @@ export function step(w: World, inputs: Record<string, Input | undefined>, dt = D
   w.time += dt;
   for (const p of w.planes) stepPlane(w, p, inputs[p.id] ?? IDLE_INPUT, dt);
   stepObstacles(w, dt);
+  stepKingOfHill(w, dt);
+  stepEscort(w, dt);
   stepRamming(w, dt);
   stepProjectiles(w, dt);
   stepPickups(w);

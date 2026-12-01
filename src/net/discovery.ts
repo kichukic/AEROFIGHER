@@ -16,6 +16,7 @@ export interface FoundGame {
   players: number;
   max: number;
   open: boolean;
+  code: string;
   lastSeen: number;
 }
 
@@ -107,7 +108,7 @@ export async function startScanner(onChange: (games: FoundGame[]) => void) {
   const handler = (m: DiscoveryMsg, r: RInfo) => {
     if (m.t !== 'announce') return;
     games.set(r.address, {
-      ip: r.address, port: m.port, name: m.name, mode: m.mode, players: m.players, max: m.max, open: m.open, lastSeen: Date.now(),
+      ip: r.address, port: m.port, name: m.name, mode: m.mode, players: m.players, max: m.max, open: m.open, code: m.code ?? '', lastSeen: Date.now(),
     });
     emit();
   };

@@ -163,13 +163,15 @@ export const MODE_OPTIONS: { value: GameMode; label: string }[] = [
   { value: 'ffa', label: 'FREE-FOR-ALL' },
   { value: 'tdm', label: 'TEAM DM' },
   { value: 'ctf', label: 'CAPTURE FLAG' },
+  { value: 'kh', label: 'KING OF HILL' },
+  { value: 'escort', label: 'ESCORT VIP' },
 ];
 export const CAPTURE_OPTIONS = [
   { value: 3, label: '3' },
   { value: 5, label: '5' },
   { value: 7, label: '7' },
 ];
-export const MODE_LABEL: Record<GameMode, string> = { ffa: 'Free-for-all', tdm: 'Team Deathmatch', ctf: 'Capture the Flag' };
+export const MODE_LABEL: Record<GameMode, string> = { ffa: 'Free-for-all', tdm: 'Team Deathmatch', ctf: 'Capture the Flag', kh: 'King of the Hill', escort: 'Escort VIP' };
 
 const MAP_ICONS: Record<MapId, string> = {
   farmland: 'SEC 01',

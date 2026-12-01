@@ -3,7 +3,7 @@ import { angleDiff } from '../sim/math';
 import { PLANES } from '../sim/planes';
 import { GameEvent, Input, PlaneType } from '../sim/types';
 import { findLockTarget } from '../sim/world';
-import { playSfx, Sfx } from './audio';
+import { playSfx, setBgmVolume, Sfx } from './audio';
 import { GameSession } from './session';
 
 function gunSfxFor(type: PlaneType): Sfx {
@@ -27,6 +27,8 @@ export class Feedback {
   private shootCd = 0;
   private warnCd = 0;
   private vibCd = 0;
+  private chatterCd = 8;
+  private passbyCd = 0;
 
   constructor(private session: GameSession, private settings: FeedbackSettings) {}
 
@@ -47,6 +49,8 @@ export class Feedback {
     this.shootCd -= dt;
     this.warnCd -= dt;
     this.vibCd -= dt;
+    this.chatterCd -= dt;
+    this.passbyCd -= dt;
     const fade = (x: number, y: number) => Math.max(0, 1 - Math.hypot(x - cam.x, y - cam.y) / HEAR_RANGE);
 
     for (const e of events) {
@@ -136,6 +140,43 @@ export class Feedback {
           break;
         }
       }
+    }
+
+    // Occasional radio chatter
+    if (this.chatterCd <= 0 && this.settings.sound) {
+      const chatterSounds: Sfx[] = ['lock', 'special', 'pickup'];
+      const snd = chatterSounds[Math.floor(Math.random() * chatterSounds.length)];
+      this.sfx(snd, 0.18);
+      this.chatterCd = 12 + Math.random() * 10;
+    }
+
+    // Doppler pass-by: enemy missile sweeping past the player
+    if (this.passbyCd <= 0 && this.settings.sound) {
+      for (const m of w.missiles) {
+        if (m.owner === myId) continue;
+        const plane = w.planes.find((pp) => pp.id === m.owner);
+        if (plane && (me.team >= 0 && plane.team === me.team)) continue;
+        const d = Math.hypot(m.x - me.x, m.y - me.y);
+        if (d > 260 || d < 40) continue;
+        const toMe = Math.atan2(me.y - m.y, me.x - m.x);
+        const perp = Math.abs(Math.abs(angleDiff(m.angle, toMe)) - Math.PI / 2);
+        if (perp < 0.5) {
+          const vol = Math.max(0.25, 1 - d / 260);
+          this.sfx('missile', vol * 0.55);
+          this.passbyCd = 0.6;
+          break;
+        }
+      }
+    }
+
+    // Dynamic BGM intensity based on nearby combat
+    if (this.settings.sound) {
+      const enemies = w.planes.filter((o) => o.alive && o.id !== myId && (me.team < 0 || o.team !== me.team));
+      let nearest = Infinity;
+      for (const o of enemies) nearest = Math.min(nearest, Math.hypot(o.x - me.x, o.y - me.y));
+      const proximity = nearest === Infinity ? 0 : Math.max(0, 1 - nearest / 900);
+      const vol = 0.18 + 0.28 * proximity + (isFiring ? 0.08 : 0);
+      setBgmVolume(vol);
     }
   }
 }

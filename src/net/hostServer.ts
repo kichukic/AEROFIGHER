@@ -74,6 +74,7 @@ export class HostServer {
         max: MAX_PLAYERS,
         port: GAME_PORT,
         open: !this.inMatch && this.humanCount() < MAX_PLAYERS,
+        code: '',
       }));
     } catch {
       // UDP discovery failed to bind; TCP game hosting is still functional

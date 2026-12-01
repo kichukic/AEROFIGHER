@@ -80,6 +80,7 @@ export function GameScreen() {
   const autoFiringRef = useRef(false);
   const feed = useRef<KillFeedItem[]>([]);
   const size = useRef({ width, height });
+  const spectatorTarget = useRef<string | null>(null);
   useEffect(() => {
     size.current = { width, height };
   }, [width, height]);
@@ -215,8 +216,21 @@ export function GameScreen() {
           shake = Math.max(shake, hpShake);
         }
         lastHp = me.hp;
+        spectatorTarget.current = null;
       } else {
         lastHp = -1;
+        // Spectator: follow an alive plane.
+        let target = spectatorTarget.current ? session.world.planes.find((p) => p.id === spectatorTarget.current && p.alive) : null;
+        if (!target) {
+          target = session.world.planes.find((p) => p.alive && p.id !== session.myId) ?? null;
+          spectatorTarget.current = target?.id ?? null;
+        }
+        if (target) {
+          const pose = session.pose(target);
+          const k = 1 - Math.exp(-dt * 6);
+          cam.x += (pose.x - cam.x) * k;
+          cam.y += (pose.y - cam.y) * k;
+        }
       }
       shake = Math.max(0, shake - dt * 25);
       const view = shake > 0 ? { x: cam.x + (Math.random() - 0.5) * shake * 2, y: cam.y + (Math.random() - 0.5) * shake * 2 } : cam;

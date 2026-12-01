@@ -351,13 +351,20 @@ function fillFor(color: string): SkPaint {
   return c.fill[color];
 }
 
+function strokeFor(color: string, width: number): SkPaint {
+  const c = getCache();
+  const key = `${color}_s${width}`;
+  if (!c.fill[key]) c.fill[key] = paint(color, width);
+  return c.fill[key];
+}
+
 // ---------- Visual effects (client-side only) ----------
 interface Fx {
   x: number;
   y: number;
   age: number;
   life: number;
-  kind: 'boom' | 'smallboom' | 'spark' | 'flare' | 'flak' | 'dash' | 'dmgText' | 'smokePuff' | 'fireEmber' | 'shockwave' | 'shrapnel' | 'casing' | 'cloak' | 'overdrive' | 'cloudVapor' | 'cloudMist' | 'cloudTrail' | 'groundShockwave' | 'groundFireball' | 'groundSmoke';
+  kind: 'boom' | 'smallboom' | 'spark' | 'flare' | 'flak' | 'dash' | 'dmgText' | 'smokePuff' | 'fireEmber' | 'shockwave' | 'shrapnel' | 'casing' | 'cloak' | 'overdrive' | 'cloudVapor' | 'cloudMist' | 'cloudTrail' | 'groundShockwave' | 'groundFireball' | 'groundSmoke' | 'engineTrail';
   vx?: number;
   vy?: number;
   text?: string;
@@ -509,7 +516,7 @@ export class FxSystem {
 
           // Radial starburst of tumbling dirt clods, scorching shrapnel & debris
           const debrisColors = ['#ff7700', '#4a2c14', '#1e1e1e', '#ffaa00'];
-          for (let i = 0; i < 10; i++) {
+          for (let i = 0; i < 18; i++) {
             const a = (i / 10) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
             const spd = 90 + Math.random() * 160;
             this.list.push({
@@ -528,7 +535,7 @@ export class FxSystem {
           }
 
           // Fiery molten sparks
-          for (let i = 0; i < 10; i++) {
+          for (let i = 0; i < 18; i++) {
             const a = Math.random() * Math.PI * 2;
             const spd = 120 + Math.random() * 190;
             this.list.push({
@@ -546,9 +553,9 @@ export class FxSystem {
           // Kinetic expanding shockwave ring
           this.list.push({ x: e.x, y: e.y, age: 0, life: e.big ? 0.65 : 0.35, kind: 'shockwave', radius: e.big ? 140 : 70 });
           if (e.big) {
-            // Eject 6-8 pieces of tumbling fiery plane fuselage and wing wreckage
-            for (let i = 0; i < 7; i++) {
-              const a = (i / 7) * Math.PI * 2 + (Math.random() - 0.5) * 0.6;
+            // Eject more tumbling fiery plane fuselage and wing wreckage
+            for (let i = 0; i < 14; i++) {
+              const a = (i / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.6;
               const spd = 75 + Math.random() * 125;
               this.list.push({
                 x: e.x,
@@ -561,7 +568,34 @@ export class FxSystem {
                 radius: 5 + Math.random() * 6,
                 angle: Math.random() * Math.PI * 2,
                 vAngle: (Math.random() - 0.5) * 14,
-                color: i % 2 === 0 ? '#ffb703' : '#333333',
+                color: i % 3 === 0 ? '#ffb703' : i % 3 === 1 ? '#333333' : '#ff5500',
+              });
+            }
+            // Billowing smoke puffs
+            for (let i = 0; i < 6; i++) {
+              this.list.push({
+                x: e.x + (Math.random() - 0.5) * 16,
+                y: e.y + (Math.random() - 0.5) * 16,
+                vx: (Math.random() - 0.5) * 40,
+                vy: -20 - Math.random() * 30,
+                age: 0,
+                life: 1.4 + Math.random() * 0.6,
+                kind: 'smokePuff',
+                radius: 10 + Math.random() * 8,
+              });
+            }
+            // Extra sparks
+            for (let i = 0; i < 20; i++) {
+              const a = Math.random() * Math.PI * 2;
+              const spd = 140 + Math.random() * 200;
+              this.list.push({
+                x: e.x,
+                y: e.y,
+                vx: Math.cos(a) * spd,
+                vy: Math.sin(a) * spd,
+                age: 0,
+                life: 0.3 + Math.random() * 0.3,
+                kind: 'spark',
               });
             }
           }
@@ -664,6 +698,26 @@ export class FxSystem {
       }
     }
     this.list = this.list.filter((f) => f.age < f.life);
+    // Persistent engine exhaust trails
+    if (planes) {
+      for (const p of planes) {
+        if (!p.alive) continue;
+        const st = PLANES[p.type];
+        const cosP = Math.cos(p.angle);
+        const sinP = Math.sin(p.angle);
+        this.list.push({
+          x: p.x - cosP * st.radius * 1.1,
+          y: p.y - sinP * st.radius * 1.1,
+          vx: -cosP * 14,
+          vy: -sinP * 14,
+          age: 0,
+          life: 0.55 + Math.random() * 0.25,
+          kind: 'engineTrail',
+          radius: 2 + Math.random() * 1.6,
+        });
+      }
+      if (this.list.length > 700) this.list.splice(0, this.list.length - 700);
+    }
 
     // 3) Aircraft cloud interactions & smoke trails
     if (planes) {
@@ -1129,6 +1183,20 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
   }
   mp.rockEdge.setStrokeWidth(5);
 
+  // King of the Hill center capture zone
+  if (w.config.mode === 'kh') {
+    const hx = arenaW / 2;
+    const hy = arenaH / 2;
+    const hr = 260;
+    const mePlane = w.planes.find((p) => p.id === s.myId);
+    const inHill = mePlane && mePlane.alive && Math.hypot(mePlane.x - hx, mePlane.y - hy) <= hr;
+    const hillFill = fillFor(inHill ? '#ffd23f' : '#00e5ff');
+    hillFill.setAlphaf(0.1 + Math.sin(time * 3) * 0.03);
+    canvas.drawCircle(hx, hy, hr, hillFill);
+    hillFill.setAlphaf(1);
+    canvas.drawCircle(hx, hy, hr, strokeFor(inHill ? '#ffd23f' : '#00e5ff', 3));
+  }
+
   // CTF bases and flags
   for (const f of w.flags) {
     const col = COLORS.team[f.team];
@@ -1478,6 +1546,22 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
         c.p.trail.setAlphaf(0.35);
       }
       drawPlane(canvas, p.type, pose.x, pose.y, pose.angle, st.radius * ART_SCALE, planeColor(w, p, s.myId), thr, time, p.bank ?? 0, isHit);
+      // Engine exhaust smoke when at high throttle
+      if (thr > 0.6) {
+        const cosP = Math.cos(pose.angle);
+        const sinP = Math.sin(pose.angle);
+        const intensity = (thr - 0.6) / 0.4;
+        for (let i = 1; i <= 4; i++) {
+          const dist = 6 + i * 6;
+          const turb = Math.sin(time * 5 + i * 1.2) * 0.8;
+          const px = pose.x - cosP * dist - sinP * turb;
+          const py = pose.y - sinP * dist + cosP * turb;
+          c.p.fxSmoke.setAlphaf(0.12 * intensity - i * 0.02);
+          canvas.drawCircle(px, py, (1.6 + i * 0.7) * (st.radius * ART_SCALE / 12), c.p.fxSmoke);
+        }
+        c.p.fxSmoke.setAlphaf(1);
+      }
+
       // Damage decals when heavily damaged
       const hpRatio = p.hp / Math.max(1, PLANES[p.type].hp);
       if (hpRatio < 0.55) {
@@ -1489,6 +1573,14 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
         canvas.drawCircle(-0.2 * st.radius * 0.1, 0.15 * st.radius * 0.1, (0.35 + sev * 0.25) * st.radius * ART_SCALE * 0.5, c.p.fxSmoke);
         canvas.drawCircle(0.35 * st.radius * 0.1, -0.2 * st.radius * 0.1, (0.28 + sev * 0.2) * st.radius * ART_SCALE * 0.45, c.p.fxSmoke);
         canvas.drawCircle(-0.5 * st.radius * 0.1, -0.1 * st.radius * 0.1, (0.22 + sev * 0.15) * st.radius * ART_SCALE * 0.4, c.p.fxSmoke);
+        // Extra scorch marks & sparks
+        c.p.fx.setAlphaf(0.5 * sev);
+        for (let i = 0; i < 5; i++) {
+          const a = (i / 5) * Math.PI * 2 + sev * 1.3;
+          const r = (0.35 + sev * 0.4) * st.radius * ART_SCALE * 0.35;
+          canvas.drawCircle(Math.cos(a) * r, Math.sin(a) * r, (0.08 + sev * 0.12) * st.radius * ART_SCALE, c.p.fx);
+        }
+        c.p.fx.setAlphaf(1);
         canvas.restore();
       }
 
@@ -1500,6 +1592,21 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
         canvas.scale(st.radius * ART_SCALE, st.radius * ART_SCALE);
         c.p.cloudVapor.setAlphaf(0.32);
         canvas.drawPath(c.machCone, c.p.cloudVapor);
+        canvas.restore();
+      }
+
+      // Heat shimmer behind engine during boost/dash
+      if (w.time < p.dashUntil || w.time < p.boostUntil || w.time < (p.overdriveUntil ?? 0)) {
+        canvas.save();
+        canvas.translate(pose.x, pose.y);
+        canvas.rotate((pose.angle * 180) / Math.PI, 0, 0);
+        for (let i = 1; i <= 6; i++) {
+          const dist = 12 + i * 7;
+          const turb = Math.sin(time * 12 + i * 1.7) * 1.8;
+          c.p.cloud.setAlphaf(0.18 - i * 0.025);
+          canvas.drawCircle(-dist, turb, (3 + i * 1.2) * (st.radius * ART_SCALE / 12), c.p.cloud);
+        }
+        c.p.cloud.setAlphaf(1);
         canvas.restore();
       }
 
@@ -1590,6 +1697,22 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
         canvas.drawCircle(pose.x - Math.cos(pose.angle) * i * 14, pose.y - Math.sin(pose.angle) * i * 14, st.radius * (1 - i * 0.12), c.p.trail);
       }
       c.p.trail.setAlphaf(0.35);
+    }
+    if (w.time < (p.stunUntil ?? 0)) {
+      const stunPaint = strokeFor('#a855f7', 2.5);
+      stunPaint.setAlphaf(0.55 + Math.sin(time * 24) * 0.3);
+      canvas.drawCircle(pose.x, pose.y, st.radius + 14, stunPaint);
+      stunPaint.setAlphaf(1);
+    }
+    if (w.time < (p.railgunUntil ?? 0)) {
+      const railPaint = strokeFor('#00ffff', 2.2);
+      railPaint.setAlphaf(0.5 + Math.cos(time * 18) * 0.25);
+      canvas.drawCircle(pose.x, pose.y, st.radius + 11, railPaint);
+      railPaint.setAlphaf(1);
+    }
+    if (p.vip) {
+      const vipPaint = strokeFor('#ffd23f', 3);
+      canvas.drawCircle(pose.x, pose.y, st.radius + 16, vipPaint);
     }
     const carried = w.flags.find((f) => f.carrier === p.id);
     if (carried) drawFlag(canvas, pose.x - Math.cos(pose.angle) * st.radius, pose.y - Math.sin(pose.angle) * st.radius, COLORS.team[carried.team], time, c);
@@ -1722,6 +1845,11 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       c.p.cloudMist.setAlphaf(alpha);
       const rad = (f.radius ?? 12) * (1 + t * 2.3);
       canvas.drawCircle(f.x, f.y, rad, c.p.cloudMist);
+    } else if (f.kind === 'engineTrail') {
+      const alpha = Math.max(0, (1 - t * t) * 0.35);
+      c.p.trail.setAlphaf(alpha);
+      canvas.drawCircle(f.x, f.y, (f.radius ?? 2) * (1 + t * 1.6), c.p.trail);
+      c.p.trail.setAlphaf(0.35);
     } else if (f.kind === 'flare') {
       // Bright decoy flares scattering behind the plane.
       for (let i = 0; i < 6; i++) {
@@ -2000,35 +2128,6 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       canvas.drawLine(vw / 2 + Math.cos(a) * rIn, vh / 2 + Math.sin(a) * rIn, vw / 2 + Math.cos(a) * rOut, vh / 2 + Math.sin(a) * rOut, c.p.aimLine);
     }
     c.p.aimLine.setAlphaf(0.45);
-  }
-
-  // Weather overlay (screen space)
-  if (w.weather === 'fog') {
-    c.p.cloud.setAlphaf(0.28);
-    canvas.drawRect(Skia.XYWHRect(0, 0, vw, vh), c.p.cloud);
-    c.p.cloud.setAlphaf(1);
-  } else if (w.weather === 'rain') {
-    c.p.trail.setAlphaf(0.35);
-    for (let i = 0; i < 60; i++) {
-      const rx = ((i * 37 + time * 200) % vw);
-      const ry = ((i * 71 + time * 400) % vh);
-      canvas.drawLine(rx, ry, rx - 2, ry + 12, c.p.trail);
-    }
-    c.p.trail.setAlphaf(0.35);
-  } else if (w.weather === 'storm') {
-    // rain + lightning flash
-    c.p.trail.setAlphaf(0.4);
-    for (let i = 0; i < 80; i++) {
-      const rx = ((i * 41 + time * 260) % vw);
-      const ry = ((i * 79 + time * 520) % vh);
-      canvas.drawLine(rx, ry, rx - 3, ry + 16, c.p.trail);
-    }
-    c.p.trail.setAlphaf(0.35);
-    if (Math.sin(time * 7) > 0.985) {
-      c.p.cloud.setAlphaf(0.35);
-      canvas.drawRect(Skia.XYWHRect(0, 0, vw, vh), c.p.cloud);
-      c.p.cloud.setAlphaf(1);
-    }
   }
 
   // Sky Force Tactical Corner Brackets

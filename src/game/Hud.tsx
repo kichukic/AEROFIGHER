@@ -1,4 +1,5 @@
-import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { PLANES } from '../sim/planes';
 import { isTeamMode, Weapon } from '../sim/types';
 import { GameSession } from './session';
@@ -36,9 +37,33 @@ export function Hud({ session, feed, accolade }: { session: GameSession; feed: K
   const stats = me ? PLANES[me.type] : null;
   const remaining = w.config.timeLimit - w.time;
   const ping = session.ping();
+  const [comm, setComm] = useState<string | null>(null);
+  const commTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (commTimer.current) clearTimeout(commTimer.current);
+  }, []);
+  const showComm = (text: string) => {
+    if (commTimer.current) clearTimeout(commTimer.current);
+    setComm(text);
+    commTimer.current = setTimeout(() => setComm(null), 2000);
+  };
 
   let score: React.ReactNode;
-  if (isTeamMode(w.config.mode)) {
+  if (w.config.mode === 'kh') {
+    const leadCaps = Math.max(0, ...w.planes.map((p) => p.caps));
+    score = (
+      <Text style={styles.scoreSmall}>
+        Hill {(me?.caps ?? 0).toFixed(1)} · Lead {leadCaps.toFixed(1)} / {w.config.captureLimit}
+      </Text>
+    );
+  } else if (w.config.mode === 'escort') {
+    const vip = w.planes.find((p) => p.id === w.vipId);
+    score = (
+      <Text style={styles.scoreSmall}>
+        VIP {Math.max(0, Math.ceil(vip?.hp ?? 0))} HP · {me?.team === 0 ? 'PROTECT' : 'ELIMINATE'}
+      </Text>
+    );
+  } else if (isTeamMode(w.config.mode)) {
     score = (
       <View style={styles.row}>
         <Text style={[styles.score, { color: COLORS.team[0] }]}>{w.teamScores[0]}</Text>
@@ -64,6 +89,9 @@ export function Hud({ session, feed, accolade }: { session: GameSession; feed: K
     center = `SHOT DOWN — respawning in ${Math.max(0, Math.ceil(me.respawnAt - w.time))}`;
   }
   const outOfZone = !!me?.alive && me.outOfBoundsTime > 0;
+
+  // In-match leaderboard (top 3 by kills)
+  const leaders = [...w.planes].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths).slice(0, 3);
 
   // CTF status line
   let flagMsg: { text: string; color: string } | null = null;
@@ -159,6 +187,26 @@ export function Hud({ session, feed, accolade }: { session: GameSession; feed: K
         </View>
       ) : null}
 
+      <View style={styles.leaderboard}>
+        {leaders.map((p, i) => (
+          <Text key={p.id} style={[styles.lbRow, p.id === session.myId && styles.lbMe]}>
+            {i + 1}. {p.name || p.id}  {p.kills}K {p.deaths}D
+          </Text>
+        ))}
+      </View>
+
+      {comm ? (
+        <View style={styles.commBubble}><Text style={styles.commText}>{comm}</Text></View>
+      ) : null}
+
+      <View style={styles.commBar} pointerEvents="auto">
+        {['GO GO GO', 'NEED HELP', 'ENEMY SPOTTED', 'NICE SHOT'].map((c) => (
+          <Pressable key={c} onPress={() => showComm(c)} style={styles.commBtn}>
+            <Text style={styles.commBtnText}>{c}</Text>
+          </Pressable>
+        ))}
+      </View>
+
       {ping !== null ? <Text style={styles.ping}>{ping} ms</Text> : null}
     </View>
   );
@@ -199,4 +247,12 @@ const styles = StyleSheet.create({
   accoladeTitle: { fontSize: 22, fontWeight: '900', letterSpacing: 1.5, ...shadow },
   accoladeSub: { color: '#e0e6ed', fontSize: 12, fontWeight: '700', marginTop: 3, ...shadow },
   ping: { position: 'absolute', bottom: 6, left: 0, right: 0, textAlign: 'center', color: 'rgba(255,255,255,0.7)', fontSize: 11 },
+  commBar: { position: 'absolute', bottom: 70, left: 8, right: 8, flexDirection: 'row', justifyContent: 'center', gap: 6 },
+  commBtn: { backgroundColor: 'rgba(0,0,0,0.55)', paddingVertical: 4, paddingHorizontal: 8, borderRadius: 6, borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' },
+  commBtnText: { color: '#e0e6ed', fontSize: 9, fontWeight: '800' },
+  commBubble: { position: 'absolute', bottom: 100, alignSelf: 'center', backgroundColor: 'rgba(0,0,0,0.6)', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8 },
+  commText: { color: '#ffd23f', fontSize: 12, fontWeight: '900' },
+  leaderboard: { position: 'absolute', bottom: 24, left: 8, backgroundColor: 'rgba(0,0,0,0.45)', padding: 6, borderRadius: 6 },
+  lbRow: { color: '#e0e6ed', fontSize: 11, fontWeight: '700' },
+  lbMe: { color: '#ffd23f' },
 });

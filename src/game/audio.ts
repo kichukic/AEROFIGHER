@@ -81,6 +81,14 @@ export function startBgm(volume = 0.22) {
   }
 }
 
+export function setBgmVolume(volume: number) {
+  try {
+    if (bgmPlayer) bgmPlayer.volume = Math.max(0, Math.min(1, volume));
+  } catch {
+    // ignore
+  }
+}
+
 export function stopBgm() {
   try {
     bgmPlayer?.pause();

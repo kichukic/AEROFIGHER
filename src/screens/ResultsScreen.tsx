@@ -1,13 +1,32 @@
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { PLANES } from '../sim/planes';
 import { backToLobby, go, leaveToHome, rematch, useApp } from '../store/app';
 import { isTeamMode } from '../sim/types';
 import { Button, Panel, styles, theme, Title } from './ui';
+import { addProgress, Progression } from '../store/progression';
 
 export function ResultsScreen() {
   const r = useApp((s) => s.results);
+  const [prog, setProg] = useState<Progression | null>(null);
+  const awardedRef = useRef(false);
+
+  const me = r ? r.planes.find((p) => p.id === r.myId) : undefined;
+  const won = r ? (isTeamMode(r.mode) ? r.winnerTeam !== null && r.winnerTeam === me?.team : r.winner === r.myId) : false;
+  const xpEarned = r ? (me?.kills ?? 0) * 100 + (won ? 250 : 50) : 0;
+
+  useEffect(() => {
+    if (!r || awardedRef.current) return;
+    awardedRef.current = true;
+    const medals: string[] = [];
+    if (won) medals.push('victor');
+    if ((me?.kills ?? 0) >= 5) medals.push('ace');
+    if ((me?.deaths ?? 0) === 0 && (me?.kills ?? 0) > 0) medals.push('survivor');
+    if ((me?.kills ?? 0) >= 10) medals.push('rampage');
+    addProgress(xpEarned, medals).then(setProg);
+  }, [r, won, me?.kills, me?.deaths, xpEarned]);
+
   if (!r) return null;
-  const me = r.planes.find((p) => p.id === r.myId);
 
   let headline: string;
   if (isTeamMode(r.mode)) {
@@ -26,6 +45,14 @@ export function ResultsScreen() {
             <Text> : </Text>
             <Text style={{ color: theme.red }}>{r.teamScores[1]} RED</Text>
           </Text>
+        ) : null}
+        {prog ? (
+          <Panel>
+            <Text style={[styles.text, { fontWeight: '900' }]}>Pilot Level {prog.level}</Text>
+            <Text style={styles.dim}>XP {prog.xp}  ·  +{xpEarned} this match</Text>
+            {prog.medals.length ? <Text style={styles.dim}>Medals: {prog.medals.join(', ')}</Text> : null}
+            <Text style={styles.dim}>Unlocked planes: {prog.unlockedPlanes.join(', ')}</Text>
+          </Panel>
         ) : null}
         <Panel>
           <View style={{ flexDirection: 'row', marginBottom: 6 }}>

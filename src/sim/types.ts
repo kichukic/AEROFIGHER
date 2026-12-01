@@ -1,5 +1,5 @@
 export type PlaneType = 'interceptor' | 'fighter' | 'bomber' | 'stealth' | 'gunship';
-export type GameMode = 'ffa' | 'tdm' | 'ctf';
+export type GameMode = 'ffa' | 'tdm' | 'ctf' | 'kh' | 'escort';
 export type PickupKind = 'repair' | 'shield' | 'missiles' | 'boost' | 'weapon';
 export type MapId = 'farmland' | 'ocean' | 'desert' | 'arctic' | 'canyon' | 'night' | 'mountain' | 'forest' | 'city';
 export type SpecialKind = 'dash' | 'flare' | 'flak' | 'cloak' | 'overdrive';
@@ -47,6 +47,8 @@ export interface Plane {
   kills: number;
   deaths: number;
   caps: number; // flag captures (CTF)
+  /** Escort VIP flag. */
+  vip?: boolean;
   streak: number; // current killstreak without dying
   lastKillTime: number; // world time of last kill (for multi-kills)
   multiKills: number; // rapid kills count within window
@@ -57,6 +59,10 @@ export interface Plane {
   weaponLevel?: number;
   /** World time until bird-strike engine slowdown expires. */
   birdSlowUntil?: number;
+  /** EMP stun expiry. */
+  stunUntil?: number;
+  /** Railgun piercing shots expiry. */
+  railgunUntil?: number;
   /** Flare charges (consumable). */
   flares?: number;
   /** Gun heat (0..1). Overheats at 1, must cool to fire. */
@@ -67,7 +73,7 @@ export interface Plane {
   critSpeedUntil?: number;
 }
 
-export type AirDropPerk = 'twin_vulcan' | 'energy_shield' | 'cluster_missile' | 'overdrive';
+export type AirDropPerk = 'twin_vulcan' | 'energy_shield' | 'cluster_missile' | 'overdrive' | 'emp' | 'cluster_bomb' | 'railgun';
 
 export interface SupplyCrate {
   id: number;
@@ -91,6 +97,8 @@ export interface Bullet {
   life: number;
   dmg: number;
   flak?: boolean;
+  pierce?: number;
+  hitIds?: number[];
 }
 
 export interface Missile {
@@ -117,7 +125,6 @@ export interface Pickup {
   y: number;
 }
 
-export type Weather = 'clear' | 'rain' | 'storm' | 'fog';
 export interface Obstacle {
   x: number;
   y: number;
@@ -193,8 +200,8 @@ export interface World {
   obstacles: Obstacle[];
   clouds: Cloud[];
   birds: Bird[];
-  weather: Weather;
   nextId: number;
+  vipId: string | null;
   nextPickupAt: number;
   nextCrateAt: number;
   seed: number;
@@ -217,4 +224,4 @@ export interface PlayerSlot {
   isBot: boolean;
 }
 
-export const isTeamMode = (m: GameMode) => m !== 'ffa';
+export const isTeamMode = (m: GameMode) => m === 'tdm' || m === 'ctf' || m === 'escort';
