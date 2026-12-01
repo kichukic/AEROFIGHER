@@ -1,8 +1,8 @@
 {
-  "version": "1.0.40",
-  "versionCode": 41,
-  "url": "https://github.com/kichukic/AEROFIGHER/releases/download/v1.0.40/AeroFighter-1.0.40.apk",
-  "size": 77511611,
-  "sha256": "4b5dd1dd2a5d968274ad771e222c630733f42ef122d9f2f01a964649699e8787",
-  "notes": "AeroFighter release 1.0.40 (versionCode 41)."
+  "version": "1.0.51",
+  "versionCode": 52,
+  "url": "https://github.com/kichukic/AEROFIGHER/releases/download/v1.0.51/AeroFighter-1.0.51.apk",
+  "size": 77537371,
+  "sha256": "1cc0e41e91a5309c4dc4d838390933559a23ebe1db1d82f318deb10a5d5d66b7",
+  "notes": "AeroFighter release 1.0.51 (versionCode 52)."
 }
