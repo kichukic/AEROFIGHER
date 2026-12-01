@@ -2002,6 +2002,35 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     c.p.aimLine.setAlphaf(0.45);
   }
 
+  // Weather overlay (screen space)
+  if (w.weather === 'fog') {
+    c.p.cloud.setAlphaf(0.28);
+    canvas.drawRect(Skia.XYWHRect(0, 0, vw, vh), c.p.cloud);
+    c.p.cloud.setAlphaf(1);
+  } else if (w.weather === 'rain') {
+    c.p.trail.setAlphaf(0.35);
+    for (let i = 0; i < 60; i++) {
+      const rx = ((i * 37 + time * 200) % vw);
+      const ry = ((i * 71 + time * 400) % vh);
+      canvas.drawLine(rx, ry, rx - 2, ry + 12, c.p.trail);
+    }
+    c.p.trail.setAlphaf(0.35);
+  } else if (w.weather === 'storm') {
+    // rain + lightning flash
+    c.p.trail.setAlphaf(0.4);
+    for (let i = 0; i < 80; i++) {
+      const rx = ((i * 41 + time * 260) % vw);
+      const ry = ((i * 79 + time * 520) % vh);
+      canvas.drawLine(rx, ry, rx - 3, ry + 16, c.p.trail);
+    }
+    c.p.trail.setAlphaf(0.35);
+    if (Math.sin(time * 7) > 0.985) {
+      c.p.cloud.setAlphaf(0.35);
+      canvas.drawRect(Skia.XYWHRect(0, 0, vw, vh), c.p.cloud);
+      c.p.cloud.setAlphaf(1);
+    }
+  }
+
   // Sky Force Tactical Corner Brackets
   canvas.drawLine(14, 14, 38, 14, c.p.techBracket);
   canvas.drawLine(14, 14, 14, 38, c.p.techBracket);

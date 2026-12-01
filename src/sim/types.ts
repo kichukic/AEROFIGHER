@@ -117,10 +117,15 @@ export interface Pickup {
   y: number;
 }
 
+export type Weather = 'clear' | 'rain' | 'storm' | 'fog';
 export interface Obstacle {
   x: number;
   y: number;
   r: number;
+  hp?: number;
+  maxHp?: number;
+  vx?: number;
+  vy?: number;
 }
 
 export interface Cloud {
@@ -188,6 +193,7 @@ export interface World {
   obstacles: Obstacle[];
   clouds: Cloud[];
   birds: Bird[];
+  weather: Weather;
   nextId: number;
   nextPickupAt: number;
   nextCrateAt: number;

@@ -20,6 +20,7 @@ import {
   PlayerSlot,
   SupplyCrate,
   Weapon,
+  Weather,
   World,
 } from './types';
 
@@ -151,9 +152,10 @@ export function createWorld(config: MatchConfig, slots: PlayerSlot[], seed = 123
     pickups: [],
     crates: [],
     flags: [],
-    obstacles: map.obstacles.map((o: Obstacle) => ({ ...o })),
+    obstacles: map.obstacles.map((o: Obstacle, i: number) => ({ ...o, hp: 60, maxHp: 60, vx: (i % 3 === 0) ? 25 : 0, vy: (i % 3 === 1) ? 20 : 0 })),
     clouds: createClouds(config),
     birds: createBirds(config, seed),
+    weather: (['clear', 'rain', 'storm', 'fog'] as const)[Math.abs(seed) % 4] as Weather,
     nextId: 1,
     nextPickupAt: 2,
     nextCrateAt: 14,
@@ -580,8 +582,9 @@ export function findLockTarget(w: World, p: Plane): string | null {
   let bestScore = Infinity;
   for (const o of w.planes) {
     if (!o.alive || !isEnemy(w, p.id, p.team, o) || w.time < o.flareUntil || o.inCloud) continue;
+    const lockFactor = w.weather === 'fog' ? 0.5 : w.weather === 'rain' ? 0.75 : w.weather === 'storm' ? 0.85 : 1;
     const d = dist2(p.x, p.y, o.x, o.y);
-    if (d > MISSILE_LOCK_RANGE * MISSILE_LOCK_RANGE) continue;
+    if (d > (MISSILE_LOCK_RANGE * lockFactor) ** 2) continue;
     const a = Math.atan2(o.y - p.y, o.x - p.x);
     const angleOff = Math.abs(angleDiff(p.angle, a));
     if (angleOff > MISSILE_LOCK_CONE / 2) continue;
@@ -626,7 +629,7 @@ export interface AutoFireTarget {
 export function findAutoFireTarget(w: World, p: Plane): AutoFireTarget | null {
   if (!p.alive) return null;
   const stats = PLANES[p.type];
-  const maxRange = stats.bulletSpeed * stats.bulletLife;
+  const maxRange = stats.bulletSpeed * stats.bulletLife * (w.weather === 'fog' ? 0.7 : w.weather === 'rain' ? 0.85 : 1);
   let best: AutoFireTarget | null = null;
   let bestScore = Infinity;
 
@@ -669,6 +672,18 @@ export function findAutoFireTarget(w: World, p: Plane): AutoFireTarget | null {
   }
 
   return best;
+}
+
+function stepObstacles(w: World, dt: number): void {
+  const { arenaW, arenaH } = w.config;
+  for (const o of w.obstacles) {
+    if (o.vx || o.vy) {
+      o.x += (o.vx ?? 0) * dt;
+      o.y += (o.vy ?? 0) * dt;
+      if (o.x < o.r || o.x > arenaW - o.r) { o.vx = -(o.vx ?? 0); o.x = clamp(o.x, o.r, arenaW - o.r); }
+      if (o.y < o.r || o.y > arenaH - o.r) { o.vy = -(o.vy ?? 0); o.y = clamp(o.y, o.r, arenaH - o.r); }
+    }
+  }
 }
 
 function stepRamming(w: World, dt: number): void {
@@ -721,8 +736,19 @@ function stepProjectiles(w: World, dt: number): void {
     b.x += b.vx * dt;
     b.y += b.vy * dt;
     if (b.life <= 0) continue;
-    if (insideObstacle(w.obstacles, b.x, b.y, 0)) {
-      w.events.push({ t: 'hit', x: b.x, y: b.y });
+    const hitObs = w.obstacles.find((o) => Math.hypot(o.x - b.x, o.y - b.y) <= o.r);
+    if (hitObs) {
+      if (hitObs.hp !== undefined) {
+        hitObs.hp -= b.dmg;
+        if (hitObs.hp <= 0) {
+          w.obstacles = w.obstacles.filter((o) => o !== hitObs);
+          w.events.push({ t: 'explode', x: hitObs.x, y: hitObs.y, big: false });
+        } else {
+          w.events.push({ t: 'hit', x: b.x, y: b.y });
+        }
+      } else {
+        w.events.push({ t: 'hit', x: b.x, y: b.y });
+      }
       continue;
     }
     let hit = false;
@@ -1206,6 +1232,7 @@ export function step(w: World, inputs: Record<string, Input | undefined>, dt = D
   w.tick++;
   w.time += dt;
   for (const p of w.planes) stepPlane(w, p, inputs[p.id] ?? IDLE_INPUT, dt);
+  stepObstacles(w, dt);
   stepRamming(w, dt);
   stepProjectiles(w, dt);
   stepPickups(w);
