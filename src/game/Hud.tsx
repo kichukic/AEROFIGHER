@@ -196,10 +196,12 @@ export function Hud({ session, feed, accolade }: { session: GameSession; feed: K
       </View>
 
       {comm ? (
-        <View style={styles.commBubble}><Text style={styles.commText}>{comm}</Text></View>
+        <View style={[styles.commBubble, isLandscape ? styles.commBubbleLandscape : styles.commBubblePortrait]}>
+          <Text style={styles.commText}>{comm}</Text>
+        </View>
       ) : null}
 
-      <View style={styles.commBar} pointerEvents="auto">
+      <View style={[styles.commBar, isLandscape ? styles.commBarLandscape : styles.commBarPortrait]} pointerEvents="auto">
         {['GO GO GO', 'NEED HELP', 'ENEMY SPOTTED', 'NICE SHOT'].map((c) => (
           <Pressable key={c} onPress={() => showComm(c)} style={styles.commBtn}>
             <Text style={styles.commBtnText}>{c}</Text>
@@ -247,10 +249,14 @@ const styles = StyleSheet.create({
   accoladeTitle: { fontSize: 22, fontWeight: '900', letterSpacing: 1.5, ...shadow },
   accoladeSub: { color: '#e0e6ed', fontSize: 12, fontWeight: '700', marginTop: 3, ...shadow },
   ping: { position: 'absolute', bottom: 6, left: 0, right: 0, textAlign: 'center', color: 'rgba(255,255,255,0.7)', fontSize: 11 },
-  commBar: { position: 'absolute', bottom: 70, left: 8, right: 8, flexDirection: 'row', justifyContent: 'center', gap: 6 },
+  commBar: { position: 'absolute', left: 8, right: 8, flexDirection: 'row', justifyContent: 'center', gap: 6 },
+  commBarPortrait: { top: 96 },
+  commBarLandscape: { top: 42 },
   commBtn: { backgroundColor: 'rgba(0,0,0,0.55)', paddingVertical: 4, paddingHorizontal: 8, borderRadius: 6, borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' },
   commBtnText: { color: '#e0e6ed', fontSize: 9, fontWeight: '800' },
-  commBubble: { position: 'absolute', bottom: 100, alignSelf: 'center', backgroundColor: 'rgba(0,0,0,0.6)', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8 },
+  commBubble: { position: 'absolute', alignSelf: 'center', backgroundColor: 'rgba(0,0,0,0.6)', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8 },
+  commBubblePortrait: { top: 124 },
+  commBubbleLandscape: { top: 70 },
   commText: { color: '#ffd23f', fontSize: 12, fontWeight: '900' },
   leaderboard: { position: 'absolute', top: 12, backgroundColor: 'rgba(5, 12, 24, 0.65)', paddingHorizontal: 8, paddingVertical: 5, borderRadius: 6, borderWidth: 1, borderColor: 'rgba(0, 229, 255, 0.25)' },
   leaderboardPortrait: { right: 132 },
