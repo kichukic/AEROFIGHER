@@ -217,7 +217,7 @@ export class HostServer {
   /** Build the final slot list (humans + bots) and tell every client to start. */
   startMatch(seed: number): PlayerSlot[] {
     const slots: PlayerSlot[] = this.lobby.players.map((p) => ({ id: p.id, name: p.name, team: p.team, type: p.type, isBot: false }));
-    const types: PlaneType[] = ['fighter', 'interceptor', 'bomber', 'stealth', 'gunship'];
+    const types: PlaneType[] = PLANE_TYPES;
     for (let i = 0; i < this.lobby.bots; i++) {
       const t0 = slots.filter((s) => s.team === 0).length;
       const t1 = slots.filter((s) => s.team === 1).length;

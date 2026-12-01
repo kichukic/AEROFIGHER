@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { PLANES } from '../sim/planes';
-import { backToLobby, go, leaveToHome, rematch, useApp } from '../store/app';
+import { backToLobby, go, leaveToHome, rematch, setProgression, useApp } from '../store/app';
 import { isTeamMode } from '../sim/types';
 import { Button, Panel, styles, theme, Title } from './ui';
-import { addProgress, Progression } from '../store/progression';
+import { addProgress, coinsForMatch, Progression } from '../store/progression';
 
 export function ResultsScreen() {
   const r = useApp((s) => s.results);
@@ -14,6 +14,7 @@ export function ResultsScreen() {
   const me = r ? r.planes.find((p) => p.id === r.myId) : undefined;
   const won = r ? (isTeamMode(r.mode) ? r.winnerTeam !== null && r.winnerTeam === me?.team : r.winner === r.myId) : false;
   const xpEarned = r ? (me?.kills ?? 0) * 100 + (won ? 250 : 50) : 0;
+  const coinsEarned = r ? coinsForMatch(me?.kills ?? 0, won, xpEarned) : 0;
 
   useEffect(() => {
     if (!r || awardedRef.current) return;
@@ -23,14 +24,22 @@ export function ResultsScreen() {
     if ((me?.kills ?? 0) >= 5) medals.push('ace');
     if ((me?.deaths ?? 0) === 0 && (me?.kills ?? 0) > 0) medals.push('survivor');
     if ((me?.kills ?? 0) >= 10) medals.push('rampage');
-    addProgress(xpEarned, medals, {
-      kills: me?.kills ?? 0,
-      deaths: me?.deaths ?? 0,
-      won,
-      score: xpEarned,
-      callsign: me?.name,
-    }).then(setProg);
-  }, [r, won, me?.kills, me?.deaths, me?.name, xpEarned]);
+    addProgress(
+      xpEarned,
+      medals,
+      {
+        kills: me?.kills ?? 0,
+        deaths: me?.deaths ?? 0,
+        won,
+        score: xpEarned,
+        callsign: me?.name,
+      },
+      coinsEarned,
+    ).then((p) => {
+      setProg(p);
+      setProgression(p);
+    });
+  }, [r, won, me?.kills, me?.deaths, me?.name, xpEarned, coinsEarned]);
 
   if (!r) return null;
 
@@ -56,6 +65,7 @@ export function ResultsScreen() {
           <Panel>
             <Text style={[styles.text, { fontWeight: '900' }]}>Pilot Level {prog.level}</Text>
             <Text style={styles.dim}>XP {prog.xp}  ·  +{xpEarned} this match</Text>
+            <Text style={[styles.dim, { color: '#ffd23f', fontWeight: '800' }]}>🪙 {prog.coins} Coins  ·  +{coinsEarned} this match</Text>
             {prog.medals.length ? <Text style={styles.dim}>Medals: {prog.medals.join(', ')}</Text> : null}
             <Text style={styles.dim}>Unlocked planes: {prog.unlockedPlanes.join(', ')}</Text>
           </Panel>

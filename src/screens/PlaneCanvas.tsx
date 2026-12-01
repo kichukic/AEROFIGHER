@@ -29,6 +29,9 @@ const PLANE_COLORS: Record<PlaneType, string> = {
   bomber: '#ff3b3b',
   stealth: '#c084fc',
   gunship: '#10b981',
+  striker: '#f97316',
+  phantom: '#38bdf8',
+  valkyrie: '#f43f5e',
 };
 
 interface HangarPaints {

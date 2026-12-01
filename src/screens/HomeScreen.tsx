@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { go, hostGame, setName, setPlaneType, useApp } from '../store/app';
+import { go, hostGame, refreshProgression, setName, setPlaneType, useApp } from '../store/app';
 import { ErrorBanner, theme } from './ui';
 import { HangarShowcase, PLANE_LORE } from './HangarShowcase';
 import { MenuBackdrop } from './MenuBackdrop';
@@ -27,6 +27,7 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
   const error = useApp((s) => s.error);
   const sound = useApp((s) => s.sound);
   const orientation = useApp((s) => s.orientation);
+  const progression = useApp((s) => s.progression);
   const [busy, setBusy] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -35,7 +36,10 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
   const [account, setAccount] = useState<AccountSession | null>(null);
 
   useEffect(() => {
-    getStoredSession().then(setAccount);
+    getStoredSession().then((s) => {
+      setAccount(s);
+      refreshProgression().catch(() => {});
+    });
   }, []);
 
   const rollCallsign = () => {
@@ -80,7 +84,7 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
                   style={({ pressed }) => [styles.pillBtn, account ? styles.pillBtnAccent : styles.pillBtnDim, pressed && { opacity: 0.7 }]}
                 >
                   <Text style={account ? styles.pillBtnTextAccent : styles.pillBtnTextDim}>
-                    {account ? `LV${account.profile.level}` : 'SIGN IN'}
+                    {account ? `🪙 ${progression.coins} · LV${progression.level}` : 'SIGN IN'}
                   </Text>
                 </Pressable>
                 <Pressable
@@ -213,7 +217,7 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
                 style={({ pressed }) => [styles.pillBtn, account ? styles.pillBtnAccent : styles.pillBtnDim, pressed && { opacity: 0.7 }]}
               >
                 <Text style={account ? styles.pillBtnTextAccent : styles.pillBtnTextDim}>
-                  {account ? `LV${account.profile.level}` : 'SIGN IN'}
+                  {account ? `🪙 ${progression.coins} · LV${progression.level}` : 'SIGN IN'}
                 </Text>
               </Pressable>
               <Pressable
@@ -414,6 +418,7 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
         onClose={() => setShowAccount(false)}
         onSessionChange={(next) => {
           setAccount(next);
+          refreshProgression().catch(() => {});
           if (!next) {
             setShowAccount(false);
             onSignedOut?.();

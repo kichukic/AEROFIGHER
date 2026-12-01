@@ -180,7 +180,7 @@ export function AccountModal({ visible, defaultCallsign, onClose, onSessionChang
                 <View style={styles.statCard}>
                   <Text style={styles.pilotName}>{session.profile.callsign} · LVL {session.profile.level}</Text>
                   <Text style={styles.statLine}>
-                    XP {session.profile.xp}  ·  Kills {session.profile.kills}  ·  Wins {session.profile.wins}  ·  Best {session.profile.highScore}
+                    🪙 {session.profile.coins ?? 0}  ·  XP {session.profile.xp}  ·  Kills {session.profile.kills}  ·  Wins {session.profile.wins}  ·  Best {session.profile.highScore}
                   </Text>
                 </View>
 

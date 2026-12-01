@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { PLANES, PLANE_TYPES, SPECIALS } from '../sim/planes';
 import { MAP_IDS, MAPS } from '../sim/maps';
@@ -6,7 +7,8 @@ import { LobbyPlayer } from '../net/protocol';
 import { Segmented, styles, theme } from './ui';
 import { PlaneCanvas } from './PlaneCanvas';
 import { playSfx } from '../game/audio';
-import { useApp } from '../store/app';
+import { setProgression, useApp } from '../store/app';
+import { buyPlane, PLANE_COIN_COSTS, PLANE_UNLOCKS } from '../store/progression';
 
 const PLANE_COLORS: Record<PlaneType, string> = {
   interceptor: '#00e5ff',
@@ -14,84 +16,132 @@ const PLANE_COLORS: Record<PlaneType, string> = {
   bomber: '#ff3b3b',
   stealth: '#c084fc',
   gunship: '#10b981',
+  striker: '#f97316',
+  phantom: '#38bdf8',
+  valkyrie: '#f43f5e',
 };
 
 export function PlanePicker({ value, onChange }: { value: PlaneType; onChange: (t: PlaneType) => void }) {
   const sound = useApp((s) => s.sound);
+  const progression = useApp((s) => s.progression);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const handlePress = async (t: PlaneType) => {
+    const unlocked = progression.unlockedPlanes.includes(t);
+    if (unlocked) {
+      setNotice(null);
+      if (sound && t !== value) playSfx('pickup', 0.5);
+      onChange(t);
+      return;
+    }
+    const cost = PLANE_COIN_COSTS[t];
+    if (progression.coins >= cost) {
+      const res = await buyPlane(t);
+      setProgression(res.progression);
+      if (res.ok) {
+        setNotice(`Unlocked ${PLANES[t].label.toUpperCase()}!`);
+        if (sound) playSfx('pickup', 0.8);
+        onChange(t);
+      } else {
+        setNotice(res.error ?? 'Could not unlock aircraft.');
+      }
+    } else {
+      setNotice(`LOCKED: Reach LV ${PLANE_UNLOCKS[t]} or collect ${cost} 🪙 (you have ${progression.coins} 🪙)`);
+    }
+  };
 
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={{ flexDirection: 'row', gap: 8, paddingHorizontal: 2 }}
-      style={{ marginBottom: 10, flexGrow: 0 }}
-    >
-      {PLANE_TYPES.map((t) => {
-        const s = PLANES[t];
-        const active = t === value;
-        const color = PLANE_COLORS[t];
-        return (
-          <Pressable
-            key={t}
-            onPress={() => {
-              if (sound && t !== value) playSfx('pickup', 0.5);
-              onChange(t);
-            }}
-            style={{
-              width: 110,
-              padding: 8,
-              borderRadius: 14,
-              borderWidth: 2,
-              borderColor: active ? color : 'rgba(255,255,255,0.12)',
-              backgroundColor: active ? 'rgba(12, 27, 51, 0.95)' : '#071224',
-              shadowColor: active ? color : 'transparent',
-              shadowOpacity: active ? 0.4 : 0,
-              shadowRadius: 10,
-              alignItems: 'center',
-            }}
-          >
-            {/* Plane Skia Visual Graphic */}
-            <View style={{ height: 72, width: 72, alignItems: 'center', justifyContent: 'center', marginVertical: 2 }}>
-              <PlaneCanvas type={t} color={color} size={68} animated={active} showHangarRing={active} />
-            </View>
-
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4, marginBottom: 2 }}>
-              <Text style={{ color: active ? color : theme.text, fontWeight: '900', fontSize: 12, letterSpacing: 0.5 }}>
-                {s.label.toUpperCase()}
-              </Text>
-            </View>
-            <Text style={{ color: '#94a3b8', fontSize: 9, textAlign: 'center', marginBottom: 4 }} numberOfLines={1}>
-              {s.description}
-            </Text>
-
-            <View style={{ width: '100%', gap: 3, marginTop: 2 }}>
-              <Stat label="SPD" v={s.maxSpeed / 280} color={color} />
-              <Stat label="AGI" v={s.turnRate / 3.6} color={color} />
-              <Stat label="HP" v={s.hp / 160} color={color} />
-              <Stat label="DMG" v={(s.bulletDamage / s.fireInterval) / 75} color={color} />
-            </View>
-
-            <View
+    <View style={{ marginBottom: 10 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, paddingHorizontal: 2 }}>
+        <Text style={{ color: '#94a3b8', fontSize: 10, fontWeight: '800' }}>
+          LV {progression.level} · 🪙 {progression.coins} COINS
+        </Text>
+        {notice ? (
+          <Text style={{ color: '#ffd23f', fontSize: 10, fontWeight: '800', flexShrink: 1, textAlign: 'right' }} numberOfLines={1}>
+            {notice}
+          </Text>
+        ) : null}
+      </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ flexDirection: 'row', gap: 8, paddingHorizontal: 2 }}
+        style={{ flexGrow: 0 }}
+      >
+        {PLANE_TYPES.map((t) => {
+          const s = PLANES[t];
+          const unlocked = progression.unlockedPlanes.includes(t);
+          const active = t === value && unlocked;
+          const color = PLANE_COLORS[t];
+          const cost = PLANE_COIN_COSTS[t];
+          const reqLv = PLANE_UNLOCKS[t];
+          return (
+            <Pressable
+              key={t}
+              onPress={() => handlePress(t)}
               style={{
-                width: '100%',
-                marginTop: 6,
-                paddingVertical: 3,
-                paddingHorizontal: 4,
-                borderRadius: 6,
-                backgroundColor: active ? 'rgba(0, 229, 255, 0.15)' : 'rgba(255, 255, 255, 0.05)',
-                borderWidth: 1,
-                borderColor: active ? color : 'transparent',
+                width: 110,
+                padding: 8,
+                borderRadius: 14,
+                borderWidth: 2,
+                borderColor: active ? color : unlocked ? 'rgba(255,255,255,0.12)' : 'rgba(255,210,63,0.25)',
+                backgroundColor: active ? 'rgba(12, 27, 51, 0.95)' : '#071224',
+                opacity: unlocked ? 1 : 0.72,
+                shadowColor: active ? color : 'transparent',
+                shadowOpacity: active ? 0.4 : 0,
+                shadowRadius: 10,
                 alignItems: 'center',
               }}
             >
-              <Text style={{ color: active ? color : theme.dim, fontSize: 9, fontWeight: '900' }}>
-                {SPECIALS[t].label}
+              {/* Plane Skia Visual Graphic */}
+              <View style={{ height: 72, width: 72, alignItems: 'center', justifyContent: 'center', marginVertical: 2 }}>
+                <PlaneCanvas type={t} color={color} size={68} animated={active} showHangarRing={active} />
+              </View>
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4, marginBottom: 2 }}>
+                <Text style={{ color: active ? color : theme.text, fontWeight: '900', fontSize: 12, letterSpacing: 0.5 }}>
+                  {unlocked ? '' : '🔒 '}{s.label.toUpperCase()}
+                </Text>
+              </View>
+              <Text style={{ color: '#94a3b8', fontSize: 9, textAlign: 'center', marginBottom: 4 }} numberOfLines={1}>
+                {s.description}
               </Text>
-            </View>
-          </Pressable>
-        );
-      })}
-    </ScrollView>
+
+              <View style={{ width: '100%', gap: 3, marginTop: 2 }}>
+                <Stat label="SPD" v={s.maxSpeed / 280} color={color} />
+                <Stat label="AGI" v={s.turnRate / 3.6} color={color} />
+                <Stat label="HP" v={s.hp / 160} color={color} />
+                <Stat label="DMG" v={(s.bulletDamage / s.fireInterval) / 75} color={color} />
+              </View>
+
+              <View
+                style={{
+                  width: '100%',
+                  marginTop: 6,
+                  paddingVertical: 3,
+                  paddingHorizontal: 4,
+                  borderRadius: 6,
+                  backgroundColor: !unlocked
+                    ? progression.coins >= cost
+                      ? 'rgba(255, 210, 63, 0.22)'
+                      : 'rgba(255, 255, 255, 0.06)'
+                    : active
+                      ? 'rgba(0, 229, 255, 0.15)'
+                      : 'rgba(255, 255, 255, 0.05)',
+                  borderWidth: 1,
+                  borderColor: !unlocked ? 'rgba(255, 210, 63, 0.4)' : active ? color : 'transparent',
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ color: !unlocked ? '#ffd23f' : active ? color : theme.dim, fontSize: 9, fontWeight: '900' }}>
+                  {unlocked ? SPECIALS[t].label : progression.coins >= cost ? `BUY 🪙 ${cost}` : `LV ${reqLv} / 🪙 ${cost}`}
+                </Text>
+              </View>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </View>
   );
 }
 

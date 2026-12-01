@@ -8,6 +8,7 @@ export interface CloudProfile {
   callsign: string;
   xp: number;
   level: number;
+  coins?: number;
   kills: number;
   deaths: number;
   wins: number;
@@ -181,6 +182,7 @@ export async function refreshCloudProfile(): Promise<AccountSession | null> {
 
 export async function pushMatchProgress(payload: {
   xpEarned: number;
+  coinsEarned?: number;
   kills: number;
   deaths: number;
   won: boolean;
@@ -193,6 +195,18 @@ export async function pushMatchProgress(payload: {
   const res = await apiFetch<{ profile: CloudProfile }>(
     '/aerofighter/progress',
     { method: 'POST', body: JSON.stringify(payload) },
+    cur.token,
+  );
+  await saveStoredSession({ ...cur, profile: res.profile });
+  return res.profile;
+}
+
+export async function buyPlaneCloud(plane: string): Promise<CloudProfile | null> {
+  const cur = await getStoredSession();
+  if (!cur) return null;
+  const res = await apiFetch<{ profile: CloudProfile }>(
+    '/aerofighter/planes/buy',
+    { method: 'POST', body: JSON.stringify({ plane }) },
     cur.token,
   );
   await saveStoredSession({ ...cur, profile: res.profile });

@@ -63,6 +63,12 @@ function planePath(type: PlaneType): SkPath {
       [-1.05, -0.4], [-0.85, -0.45], [-0.5, -0.2], [-0.55, -0.65], [-0.45, -1.15], [-0.15, -1.15], [0.3, -0.22]],
     gunship: [[1.3, 0], [1.1, 0.2], [0.3, 0.22], [0.15, 1.3], [-0.2, 1.3], [-0.3, 0.22], [-0.75, 0.18], [-0.85, 0.65], [-1.1, 0.65],
       [-1.05, 0.15], [-1.05, 0], [-1.05, -0.15], [-1.1, -0.65], [-0.85, -0.65], [-0.75, -0.18], [-0.3, -0.22], [-0.2, -1.3], [0.15, -1.3], [0.3, -0.22], [1.1, -0.2]],
+    striker: [[1.35, 0], [0.8, 0.18], [0.65, 0.42], [0.45, 0.2], [-0.1, 1.2], [-0.4, 1.2], [-0.45, 0.2], [-0.95, 0.55], [-1.12, 0.5],
+      [-1.02, 0], [-1.12, -0.5], [-0.95, -0.55], [-0.45, -0.2], [-0.4, -1.2], [-0.1, -1.2], [0.45, -0.2], [0.65, -0.42], [0.8, -0.18]],
+    phantom: [[1.45, 0], [0.45, 0.18], [-0.2, 1.25], [-0.5, 1.2], [-0.55, 0.2], [-0.98, 0.55], [-1.15, 0.5], [-1.05, 0],
+      [-1.15, -0.5], [-0.98, -0.55], [-0.55, -0.2], [-0.5, -1.2], [-0.2, -1.25], [0.45, -0.18]],
+    valkyrie: [[1.45, 0], [0.85, 0.16], [0.7, 0.5], [0.35, 0.2], [0.1, 1.35], [-0.2, 1.38], [-0.45, 0.22], [-0.95, 0.6], [-1.18, 0.55],
+      [-1.08, 0], [-1.18, -0.55], [-0.95, -0.6], [-0.45, -0.22], [-0.2, -1.38], [0.1, -1.35], [0.35, -0.2], [0.7, -0.5], [0.85, -0.16]],
   };
   return polyPath(pts[type]);
 }
@@ -139,6 +145,9 @@ function getBulletStyles(): Record<PlaneType | 'flak', BulletStyle> {
     bomber: makeBulletStyle('#dc2626', '#ff3b3b', '#ff7700', '#fde047', 5.0, 11),
     stealth: makeBulletStyle('#7e22ce', '#a855f7', '#e879f9', '#fae8ff', 3.5, 14),
     gunship: makeBulletStyle('#059669', '#10b981', '#a3e635', '#ecfccb', 3.6, 11),
+    striker: makeBulletStyle('#ea580c', '#f97316', '#fb923c', '#ffedd5', 4.0, 12),
+    phantom: makeBulletStyle('#0284c7', '#38bdf8', '#7dd3fc', '#f0f9ff', 3.6, 15),
+    valkyrie: makeBulletStyle('#e11d48', '#f43f5e', '#fb7185', '#fff1f2', 4.1, 14),
     flak: makeBulletStyle('#b91c1c', '#ef4444', '#fb923c', '#fef08a', 4.8, 8),
   };
   return bulletStylesCache;
@@ -187,6 +196,30 @@ function getMissileStyles(): Record<PlaneType, MissileStyle> {
       flameInner: paint('#ffffff', 0, 0.98),
       scale: 1.15,
     },
+    striker: {
+      body: paint('#e2e8f0'),
+      nose: paint('#f97316'),
+      fins: paint('#ea580c'),
+      flameOuter: paint('#f97316', 0, 0.9),
+      flameInner: paint('#fff7ed', 0, 0.98),
+      scale: 1.08,
+    },
+    phantom: {
+      body: paint('#0f172a'),
+      nose: paint('#38bdf8'),
+      fins: paint('#0284c7'),
+      flameOuter: paint('#38bdf8', 0, 0.9),
+      flameInner: paint('#f0f9ff', 0, 0.98),
+      scale: 1.1,
+    },
+    valkyrie: {
+      body: paint('#1f1224'),
+      nose: paint('#f43f5e'),
+      fins: paint('#e11d48'),
+      flameOuter: paint('#f43f5e', 0, 0.92),
+      flameInner: paint('#fff1f2', 0, 0.98),
+      scale: 1.16,
+    },
   };
   return missileStylesCache;
 }
@@ -202,6 +235,9 @@ function getCache() {
       bomber: planePath('bomber'),
       stealth: planePath('stealth'),
       gunship: planePath('gunship'),
+      striker: planePath('striker'),
+      phantom: planePath('phantom'),
+      valkyrie: planePath('valkyrie'),
     },
     arrow: polyPath([[12, 0], [-8, 8], [-8, -8]]),
     missileBody: polyPath([[7, -2.1], [-9, -2.1], [-9, 2.1], [7, 2.1]]),

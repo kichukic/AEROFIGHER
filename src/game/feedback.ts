@@ -7,8 +7,8 @@ import { playSfx, setBgmVolume, Sfx } from './audio';
 import { GameSession } from './session';
 
 function gunSfxFor(type: PlaneType): Sfx {
-  if (type === 'interceptor' || type === 'stealth') return 'shoot_laser';
-  if (type === 'bomber' || type === 'gunship') return 'shoot_heavy';
+  if (type === 'interceptor' || type === 'stealth' || type === 'phantom') return 'shoot_laser';
+  if (type === 'bomber' || type === 'gunship' || type === 'striker') return 'shoot_heavy';
   return 'shoot';
 }
 

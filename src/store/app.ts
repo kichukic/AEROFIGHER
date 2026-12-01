@@ -6,7 +6,9 @@ import { ClientConnection } from '../net/client';
 import { LobbyState } from '../net/protocol';
 import { GameSession, LocalSession, RemoteSession } from '../game/session';
 import { configFor, standings } from '../sim/world';
+import { PLANE_TYPES } from '../sim/planes';
 import { BotDifficulty, GameMode, MapId, MatchConfig, Plane, PlaneType, PlayerSlot } from '../sim/types';
+import { DEFAULT_PROGRESSION, loadProgression, Progression } from './progression';
 
 export type ControlId = 'stick' | 'fire' | 'missile' | 'special' | 'auto';
 export type ControlsLayout = Partial<Record<ControlId, { x: number; y: number }>>;
@@ -56,6 +58,7 @@ interface AppState {
   orientation: 'portrait' | 'landscape';
   controlsLayout: { portrait: ControlsLayout; landscape: ControlsLayout };
   controlPrefs: ControlPrefs;
+  progression: Progression;
 }
 
 export const useApp = create<AppState>(() => ({
@@ -73,6 +76,7 @@ export const useApp = create<AppState>(() => ({
   orientation: 'portrait',
   controlsLayout: { portrait: {}, landscape: {} },
   controlPrefs: DEFAULT_CONTROL_PREFS,
+  progression: DEFAULT_PROGRESSION,
 }));
 
 const set = useApp.setState;
@@ -80,7 +84,23 @@ const get = useApp.getState;
 
 export const go = (screen: Screen) => set({ screen, error: null });
 export const setName = (playerName: string) => set({ playerName: playerName.slice(0, 16) });
-export const setPlaneType = (planeType: PlaneType) => set({ planeType });
+export const setPlaneType = (planeType: PlaneType) => {
+  const { progression } = get();
+  if (!progression.unlockedPlanes.includes(planeType)) return;
+  set({ planeType });
+};
+export const setProgression = (progression: Progression) => {
+  const curPlane = get().planeType;
+  set({
+    progression,
+    planeType: progression.unlockedPlanes.includes(curPlane) ? curPlane : 'fighter',
+  });
+};
+export async function refreshProgression() {
+  const p = await loadProgression();
+  setProgression(p);
+  return p;
+}
 function saveSettings() {
   const { sound, vibration, orientation } = get();
   AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ sound, vibration, orientation })).catch(() => {});
@@ -88,6 +108,7 @@ function saveSettings() {
 
 /** Restores saved audio/haptics/orientation settings. Call once at startup, before locking orientation. */
 export async function loadSettings() {
+  refreshProgression().catch(() => {});
   try {
     const raw = await AsyncStorage.getItem(SETTINGS_KEY);
     if (!raw) return;
@@ -234,7 +255,7 @@ export function startSolo(opts: SoloOptions) {
     botDifficulty: opts.difficulty ?? 'medium',
   });
   const slots: PlayerSlot[] = [{ id: 'me', name: playerName, team: 0, type: planeType, isBot: false }];
-  const types: PlaneType[] = ['fighter', 'interceptor', 'bomber', 'stealth', 'gunship'];
+  const types: PlaneType[] = PLANE_TYPES;
   const names = ['Viper', 'Falcon', 'Ghost', 'Raptor', 'Hawk', 'Talon', 'Blaze'];
   for (let i = 0; i < opts.bots; i++) {
     const t0 = slots.filter((s) => s.team === 0).length;

@@ -158,6 +158,84 @@ function design(type: PlaneType): Design {
       scheme: { base: '#172f22', wing: '#234431', dark: '#0c1a12', light: '#366045' },
     };
   }
+  if (type === 'striker') {
+    // Twin-boom assault jet with forward canards and swept main wings.
+    const body = mirror([[1.58, 0], [1.3, 0.08], [0.88, 0.16], [0.28, 0.19], [-0.72, 0.16], [-1.08, 0.11], [-1.14, 0.05]]);
+    const wings = pair([[0.38, 0.18], [-0.08, 1.24], [-0.38, 1.28], [-0.48, 0.2]]);
+    const tail = pair([[0.82, 0.14], [0.62, 0.44], [0.46, 0.42], [0.54, 0.16]]) + ' ' + pair([[-0.76, 0.14], [-1.02, 0.56], [-1.18, 0.52], [-1.1, 0.1]]);
+    const intakes = rrect(-0.1, 0.18, 0.48, 0.11) + ' ' + rrect(-0.1, -0.29, 0.48, 0.11);
+    return {
+      body: P(body), wings: P(wings), tail: P(tail), extras: P(intakes),
+      silhouette: P([body, wings, tail, intakes].join(' ')),
+      camo: [
+        { x: 0.4, y: 0.05, r: 0.15 }, { x: -0.18, y: -0.07, r: 0.15 }, { x: -0.22, y: 0.7, r: 0.16 },
+        { x: -0.24, y: -0.7, r: 0.16 }, { x: 0.12, y: 0.42, r: 0.12, light: true },
+      ],
+      bands: [R(-0.42, 0.78, 0.9, 0.12), R(-0.42, -0.9, 0.9, 0.12)],
+      noseBand: R(1.18, -0.28, 0.42, 0.56),
+      tailBand: R(-1.22, -0.58, 0.22, 1.16),
+      roundels: [[-0.18, 0.76], [-0.18, -0.76]],
+      panelLines: [[0.6, -0.15, 0.6, 0.15], [-0.2, -0.18, -0.2, 0.18], [0.2, 0.28, -0.22, 1.14], [0.2, -0.28, -0.22, -1.14]],
+      canopy: R(0.62, -0.085, 0.46, 0.17),
+      turret: null,
+      props: [],
+      propSpan: 0,
+      jets: [[-1.12, -0.07], [-1.12, 0.07]],
+      scheme: { base: '#2b1d14', wing: '#43291a', dark: '#170f0a', light: '#663f28' },
+    };
+  }
+  if (type === 'phantom') {
+    // Long-range twin-engine reconnaissance jet with needle nose and cranked arrow wings.
+    const body = mirror([[1.7, 0], [1.4, 0.05], [0.95, 0.13], [0.2, 0.18], [-0.8, 0.17], [-1.14, 0.11], [-1.18, 0.05]]);
+    const wings = pair([[0.52, 0.16], [0.05, 0.88], [-0.25, 1.32], [-0.52, 1.28], [-0.58, 0.18]]);
+    const tail = pair([[-0.76, 0.15], [-1.06, 0.58], [-1.22, 0.54], [-1.12, 0.1]]);
+    const intakes = rrect(0.06, 0.15, 0.48, 0.1) + ' ' + rrect(0.06, -0.25, 0.48, 0.1);
+    return {
+      body: P(body), wings: P(wings), tail: P(tail), extras: P(intakes),
+      silhouette: P([body, wings, tail, intakes].join(' ')),
+      camo: [
+        { x: 0.45, y: 0.04, r: 0.14 }, { x: -0.2, y: -0.08, r: 0.15 }, { x: -0.32, y: 0.78, r: 0.17 },
+        { x: -0.32, y: -0.78, r: 0.17 }, { x: 0.08, y: -0.45, r: 0.12, light: true },
+      ],
+      bands: [R(-0.52, 0.8, 0.95, 0.11), R(-0.52, -0.91, 0.95, 0.11)],
+      noseBand: R(1.3, -0.24, 0.42, 0.48),
+      tailBand: R(-1.26, -0.6, 0.22, 1.2),
+      roundels: [[-0.25, 0.85], [-0.25, -0.85]],
+      panelLines: [[0.65, -0.14, 0.65, 0.14], [-0.3, -0.16, -0.3, 0.16], [0.22, 0.26, -0.36, 1.18], [0.22, -0.26, -0.36, -1.18]],
+      canopy: R(0.68, -0.075, 0.5, 0.15),
+      turret: null,
+      props: [],
+      propSpan: 0,
+      jets: [[-1.16, -0.07], [-1.16, 0.07]],
+      scheme: { base: '#122436', wing: '#1c3a56', dark: '#091420', light: '#2d5880' },
+    };
+  }
+  if (type === 'valkyrie') {
+    // Apex tri-wing superfighter with forward-swept main wings, canards, and triple afterburners.
+    const body = mirror([[1.68, 0], [1.38, 0.07], [0.92, 0.16], [0.3, 0.21], [-0.7, 0.2], [-1.12, 0.14], [-1.18, 0.06]]);
+    const wings = pair([[0.32, 0.2], [0.12, 1.38], [-0.18, 1.42], [-0.46, 0.9], [-0.48, 0.2]]);
+    const tail = pair([[0.9, 0.13], [0.7, 0.52], [0.52, 0.48], [0.58, 0.16]]) + ' ' + pair([[-0.76, 0.15], [-1.04, 0.64], [-1.24, 0.58], [-1.14, 0.12]]);
+    const intakes = rrect(0.0, 0.19, 0.52, 0.12) + ' ' + rrect(0.0, -0.31, 0.52, 0.12);
+    return {
+      body: P(body), wings: P(wings), tail: P(tail), extras: P(intakes),
+      silhouette: P([body, wings, tail, intakes].join(' ')),
+      camo: [
+        { x: 0.42, y: 0.05, r: 0.15 }, { x: -0.18, y: -0.07, r: 0.16 }, { x: -0.18, y: 0.82, r: 0.18 },
+        { x: -0.18, y: -0.82, r: 0.18 }, { x: 0.08, y: 0.45, r: 0.13, light: true },
+      ],
+      bands: [R(-0.42, 0.86, 0.95, 0.12), R(-0.42, -0.98, 0.95, 0.12)],
+      noseBand: R(1.24, -0.28, 0.44, 0.56),
+      tailBand: R(-1.28, -0.66, 0.24, 1.32),
+      roundels: [[-0.12, 0.92], [-0.12, -0.92]],
+      panelLines: [[0.65, -0.16, 0.65, 0.16], [-0.25, -0.19, -0.25, 0.19], [0.22, 0.3, -0.1, 1.28], [0.22, -0.3, -0.1, -1.28]],
+      canopy: R(0.66, -0.085, 0.48, 0.17),
+      turret: null,
+      props: [],
+      propSpan: 0,
+      jets: [[-1.16, -0.09], [-1.18, 0], [-1.16, 0.09]],
+      scheme: { base: '#2c1220', wing: '#471b32', dark: '#180911', light: '#6e294d' },
+    };
+  }
   // Fighter: Sky Force "Gladius" — high-performance twin-plasma strike fighter with swept wings.
   const body = mirror([[1.42, 0], [1.25, 0.1], [0.85, 0.17], [0.3, 0.19], [-0.65, 0.16], [-1.04, 0.1], [-1.1, 0.04]]);
   const wings = pair([[0.42, 0.18], [0.15, 1.18], [-0.08, 1.25], [-0.28, 1.16], [-0.34, 0.18]]);

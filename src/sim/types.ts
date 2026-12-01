@@ -1,4 +1,4 @@
-export type PlaneType = 'interceptor' | 'fighter' | 'bomber' | 'stealth' | 'gunship';
+export type PlaneType = 'interceptor' | 'fighter' | 'bomber' | 'stealth' | 'gunship' | 'striker' | 'phantom' | 'valkyrie';
 export type GameMode = 'ffa' | 'tdm' | 'ctf' | 'kh' | 'escort';
 export type PickupKind = 'repair' | 'shield' | 'missiles' | 'boost' | 'weapon';
 export type MapId = 'farmland' | 'ocean' | 'desert' | 'arctic' | 'canyon' | 'night' | 'mountain' | 'forest' | 'city';

@@ -1,10 +1,12 @@
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { PLANES, PLANE_TYPES, SPECIALS } from '../sim/planes';
 import { PlaneType } from '../sim/types';
 import { PlaneCanvas } from './PlaneCanvas';
 import { theme } from './ui';
 import { playSfx } from '../game/audio';
-import { useApp } from '../store/app';
+import { setProgression, useApp } from '../store/app';
+import { buyPlane, PLANE_COIN_COSTS, PLANE_UNLOCKS, xpForLevel } from '../store/progression';
 
 interface HangarShowcaseProps {
   selectedType: PlaneType;
@@ -44,29 +46,82 @@ export const PLANE_LORE: Record<PlaneType, { codename: string; role: string; col
     color: '#10b981',
     code: 'GSH',
   },
+  striker: {
+    codename: 'STRIKER-X',
+    role: 'TWIN-BOOM ASSAULT FIGHTER',
+    color: '#f97316',
+    code: 'STR',
+  },
+  phantom: {
+    codename: 'PHANTOM-9',
+    role: 'LONG-RANGE RECON SNIPER',
+    color: '#38bdf8',
+    code: 'PHM',
+  },
+  valkyrie: {
+    codename: 'VALKYRIE-01',
+    role: 'APEX TRI-WING SUPERFIGHTER',
+    color: '#f43f5e',
+    code: 'VLK',
+  },
 };
 
 export function HangarShowcase({ selectedType, onSelect, compact = false, style }: HangarShowcaseProps) {
   const sound = useApp((s) => s.sound);
-  const current = PLANES[selectedType];
-  const lore = PLANE_LORE[selectedType];
-  const special = SPECIALS[selectedType];
+  const progression = useApp((s) => s.progression);
+  const [previewType, setPreviewType] = useState<PlaneType>(selectedType);
+  const [lastSelected, setLastSelected] = useState<PlaneType>(selectedType);
+  const [buying, setBuying] = useState(false);
+  const [buyMsg, setBuyMsg] = useState<string | null>(null);
+
+  if (selectedType !== lastSelected) {
+    setLastSelected(selectedType);
+    setPreviewType(selectedType);
+  }
+
+  const current = PLANES[previewType];
+  const lore = PLANE_LORE[previewType];
+  const special = SPECIALS[previewType];
+  const isUnlocked = progression.unlockedPlanes.includes(previewType);
+  const reqLevel = PLANE_UNLOCKS[previewType];
+  const reqXp = xpForLevel(reqLevel);
+  const coinCost = PLANE_COIN_COSTS[previewType];
+  const canAfford = progression.coins >= coinCost;
 
   const handleSelect = (t: PlaneType) => {
-    if (sound && t !== selectedType) {
+    setBuyMsg(null);
+    if (sound && t !== previewType) {
       playSfx('pickup', 0.5);
     }
-    onSelect(t);
+    setPreviewType(t);
+    if (progression.unlockedPlanes.includes(t)) {
+      onSelect(t);
+    }
+  };
+
+  const handleBuy = async () => {
+    if (buying || isUnlocked) return;
+    setBuying(true);
+    setBuyMsg(null);
+    const res = await buyPlane(previewType);
+    setBuying(false);
+    setProgression(res.progression);
+    if (res.ok) {
+      if (sound) playSfx('pickup', 0.8);
+      onSelect(previewType);
+    } else {
+      setBuyMsg(res.error ?? 'Not enough coins');
+    }
   };
 
   const handleNext = () => {
-    const idx = PLANE_TYPES.indexOf(selectedType);
+    const idx = PLANE_TYPES.indexOf(previewType);
     const nextIdx = (idx + 1) % PLANE_TYPES.length;
     handleSelect(PLANE_TYPES[nextIdx]);
   };
 
   const handlePrev = () => {
-    const idx = PLANE_TYPES.indexOf(selectedType);
+    const idx = PLANE_TYPES.indexOf(previewType);
     const prevIdx = (idx - 1 + PLANE_TYPES.length) % PLANE_TYPES.length;
     handleSelect(PLANE_TYPES[prevIdx]);
   };
@@ -79,12 +134,14 @@ export function HangarShowcase({ selectedType, onSelect, compact = false, style 
       <View style={[styles.cornerBL, { borderColor: lore.color }]} pointerEvents="none" />
       <View style={[styles.cornerBR, { borderColor: lore.color }]} pointerEvents="none" />
 
-      {/* Top Header & Bay ID */}
+      {/* Top Header & Coin Balance */}
       <View style={styles.topHeader}>
         <View style={styles.bayBadge}>
-          <Text style={[styles.bayText, { color: lore.color }]}>HANGAR BAY 01 // {lore.code}</Text>
+          <Text style={[styles.bayText, { color: lore.color }]}>HANGAR // {lore.code}</Text>
         </View>
-        <Text style={styles.subCallout}>MSL {current.missiles} • COMBAT READY</Text>
+        <View style={styles.coinBadge}>
+          <Text style={styles.coinText}>🪙 {progression.coins} · LV {progression.level}</Text>
+        </View>
       </View>
 
       {/* Plane Type Selection Tabs */}
@@ -95,7 +152,8 @@ export function HangarShowcase({ selectedType, onSelect, compact = false, style 
         style={{ marginBottom: 6, flexGrow: 0 }}
       >
         {PLANE_TYPES.map((t) => {
-          const active = t === selectedType;
+          const active = t === previewType;
+          const locked = !progression.unlockedPlanes.includes(t);
           const tLore = PLANE_LORE[t];
           return (
             <Pressable
@@ -104,10 +162,13 @@ export function HangarShowcase({ selectedType, onSelect, compact = false, style 
               style={({ pressed }) => [
                 styles.tabBtn,
                 active ? [styles.tabBtnActive, { borderColor: tLore.color, backgroundColor: 'rgba(12, 27, 51, 0.95)' }] : styles.tabBtnInactive,
+                locked && !active && { opacity: 0.65 },
                 pressed && { opacity: 0.75 },
               ]}
             >
-              <Text style={[styles.codeBadge, { color: active ? tLore.color : '#64748b' }]}>{tLore.code}</Text>
+              <Text style={[styles.codeBadge, { color: active ? tLore.color : '#64748b' }]}>
+                {locked ? '🔒' : tLore.code}
+              </Text>
               <Text
                 style={[
                   styles.tabBtnText,
@@ -132,12 +193,12 @@ export function HangarShowcase({ selectedType, onSelect, compact = false, style 
           <Text style={styles.navArrowText}>◀</Text>
         </Pressable>
 
-        <View style={styles.canvasContainer}>
+        <View style={[styles.canvasContainer, !isUnlocked && { opacity: 0.55 }]}>
           <PlaneCanvas
-            type={selectedType}
+            type={previewType}
             color={lore.color}
             size={compact ? 95 : 125}
-            animated={true}
+            animated={isUnlocked}
             showHangarRing={true}
           />
         </View>
@@ -150,6 +211,29 @@ export function HangarShowcase({ selectedType, onSelect, compact = false, style 
           <Text style={styles.navArrowText}>▶</Text>
         </Pressable>
       </View>
+
+      {/* Lock / Unlock Action Strip */}
+      {!isUnlocked ? (
+        <View style={styles.lockStrip}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.lockTitle}>🔒 LOCKED · UNLOCK AT LV {reqLevel} ({reqXp} XP)</Text>
+            {buyMsg ? <Text style={styles.lockErr}>{buyMsg}</Text> : null}
+          </View>
+          <Pressable
+            onPress={handleBuy}
+            disabled={buying}
+            style={({ pressed }) => [
+              styles.buyBtn,
+              !canAfford && styles.buyBtnDim,
+              pressed && { opacity: 0.8 },
+            ]}
+          >
+            <Text style={[styles.buyBtnText, !canAfford && { color: '#94a3b8' }]}>
+              {buying ? 'BUYING...' : `BUY 🪙 ${coinCost}`}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {/* Aircraft Codename & Lore */}
       <View style={styles.titleBlock}>
@@ -439,6 +523,61 @@ const styles = StyleSheet.create({
     fontSize: 10,
     lineHeight: 14,
     marginTop: 1,
+  },
+  coinBadge: {
+    backgroundColor: 'rgba(255, 210, 63, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 210, 63, 0.4)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  coinText: {
+    color: '#ffd23f',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  lockStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(15, 23, 42, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 210, 63, 0.35)',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginBottom: 8,
+  },
+  lockTitle: {
+    color: '#e2e8f0',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  lockErr: {
+    color: '#f87171',
+    fontSize: 10,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  buyBtn: {
+    backgroundColor: '#ffd23f',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  buyBtnDim: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  buyBtnText: {
+    color: '#071224',
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.6,
   },
 });
 

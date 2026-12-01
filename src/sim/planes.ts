@@ -92,9 +92,63 @@ export const PLANES: Record<PlaneType, PlaneStats> = {
     bulletLife: 1.4,
     missiles: 8,
   },
+  striker: {
+    label: 'Striker',
+    description: 'Twin-boom assault jet with high-caliber autocannon',
+    minSpeed: 120,
+    maxSpeed: 270,
+    accel: 210,
+    turnRate: 3.15,
+    hp: 110,
+    radius: 18,
+    fireInterval: 0.095,
+    bulletSpeed: 580,
+    bulletDamage: 10,
+    bulletLife: 1.35,
+    missiles: 6,
+  },
+  phantom: {
+    label: 'Phantom',
+    description: 'Long-range twin-engine sniper with stealth cloak',
+    minSpeed: 120,
+    maxSpeed: 285,
+    accel: 215,
+    turnRate: 3.25,
+    hp: 95,
+    radius: 18,
+    fireInterval: 0.11,
+    bulletSpeed: 650,
+    bulletDamage: 12,
+    bulletLife: 1.45,
+    missiles: 8,
+  },
+  valkyrie: {
+    label: 'Valkyrie',
+    description: 'Apex tri-wing superfighter with 10-missile rack',
+    minSpeed: 130,
+    maxSpeed: 295,
+    accel: 235,
+    turnRate: 3.45,
+    hp: 125,
+    radius: 19,
+    fireInterval: 0.075,
+    bulletSpeed: 620,
+    bulletDamage: 9,
+    bulletLife: 1.45,
+    missiles: 10,
+  },
 };
 
-export const PLANE_TYPES: PlaneType[] = ['interceptor', 'fighter', 'bomber', 'stealth', 'gunship'];
+export const PLANE_TYPES: PlaneType[] = [
+  'fighter',
+  'interceptor',
+  'bomber',
+  'stealth',
+  'gunship',
+  'striker',
+  'phantom',
+  'valkyrie',
+];
 
 export interface SpecialDef {
   kind: SpecialKind;
@@ -110,4 +164,7 @@ export const SPECIALS: Record<PlaneType, SpecialDef> = {
   bomber: { kind: 'flak', label: 'FLAK', description: 'Blast bullets in every direction', cooldown: 9 },
   stealth: { kind: 'cloak', label: 'CLOAK', description: 'Thermal camo: breaks all locks & grants 3.5s shield', cooldown: 11 },
   gunship: { kind: 'overdrive', label: 'OVERDRIVE', description: 'Gatling surge: maximum fire-rate & boost for 4s', cooldown: 10 },
+  striker: { kind: 'dash', label: 'DASH', description: 'Twin-afterburner supersonic surge', cooldown: 6.5 },
+  phantom: { kind: 'cloak', label: 'CLOAK', description: 'Active stealth shroud & missile lock break', cooldown: 10 },
+  valkyrie: { kind: 'overdrive', label: 'OVERDRIVE', description: 'Apex overdrive: hyper fire-rate & boost', cooldown: 9 },
 };
