@@ -187,7 +187,7 @@ export function Hud({ session, feed, accolade }: { session: GameSession; feed: K
         </View>
       ) : null}
 
-      <View style={styles.leaderboard}>
+      <View style={[styles.leaderboard, isLandscape ? styles.leaderboardLandscape : styles.leaderboardPortrait]}>
         {leaders.map((p, i) => (
           <Text key={p.id} style={[styles.lbRow, p.id === session.myId && styles.lbMe]}>
             {i + 1}. {p.name || p.id}  {p.kills}K {p.deaths}D
@@ -252,7 +252,9 @@ const styles = StyleSheet.create({
   commBtnText: { color: '#e0e6ed', fontSize: 9, fontWeight: '800' },
   commBubble: { position: 'absolute', bottom: 100, alignSelf: 'center', backgroundColor: 'rgba(0,0,0,0.6)', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8 },
   commText: { color: '#ffd23f', fontSize: 12, fontWeight: '900' },
-  leaderboard: { position: 'absolute', bottom: 24, left: 8, backgroundColor: 'rgba(0,0,0,0.45)', padding: 6, borderRadius: 6 },
+  leaderboard: { position: 'absolute', top: 12, backgroundColor: 'rgba(5, 12, 24, 0.65)', paddingHorizontal: 8, paddingVertical: 5, borderRadius: 6, borderWidth: 1, borderColor: 'rgba(0, 229, 255, 0.25)' },
+  leaderboardPortrait: { right: 132 },
+  leaderboardLandscape: { right: 170 },
   lbRow: { color: '#e0e6ed', fontSize: 11, fontWeight: '700' },
   lbMe: { color: '#ffd23f' },
 });
