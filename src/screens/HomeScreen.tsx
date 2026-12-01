@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { go, hostGame, setName, setPlaneType, useApp } from '../store/app';
 import { ErrorBanner, theme } from './ui';
 import { HangarShowcase, PLANE_LORE } from './HangarShowcase';
 import { MenuBackdrop } from './MenuBackdrop';
 import { ControlsEditorModal, SettingsModal } from './SettingsModal';
+import { AccountModal } from './AccountModal';
+import { AccountSession, getStoredSession } from '../api/account';
 import { playSfx } from '../game/audio';
 
 const COOL_CALLSIGNS = [
@@ -19,7 +21,7 @@ function randomCallsign(): string {
   return `${name}-${num}`;
 }
 
-export function HomeScreen({ onCheckUpdate }: { onCheckUpdate?: () => void } = {}) {
+export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () => void; onSignedOut?: () => void } = {}) {
   const name = useApp((s) => s.playerName);
   const planeType = useApp((s) => s.planeType);
   const error = useApp((s) => s.error);
@@ -29,6 +31,12 @@ export function HomeScreen({ onCheckUpdate }: { onCheckUpdate?: () => void } = {
   const [showGuide, setShowGuide] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showControlsEditor, setShowControlsEditor] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
+  const [account, setAccount] = useState<AccountSession | null>(null);
+
+  useEffect(() => {
+    getStoredSession().then(setAccount);
+  }, []);
 
   const rollCallsign = () => {
     if (sound) playSfx('pickup', 0.5);
@@ -67,6 +75,14 @@ export function HomeScreen({ onCheckUpdate }: { onCheckUpdate?: () => void } = {
               </View>
 
               <View style={styles.topPillRow}>
+                <Pressable
+                  onPress={() => setShowAccount(true)}
+                  style={({ pressed }) => [styles.pillBtn, account ? styles.pillBtnAccent : styles.pillBtnDim, pressed && { opacity: 0.7 }]}
+                >
+                  <Text style={account ? styles.pillBtnTextAccent : styles.pillBtnTextDim}>
+                    {account ? `LV${account.profile.level}` : 'SIGN IN'}
+                  </Text>
+                </Pressable>
                 <Pressable
                   onPress={() => setShowSettings(true)}
                   hitSlop={8}
@@ -192,6 +208,14 @@ export function HomeScreen({ onCheckUpdate }: { onCheckUpdate?: () => void } = {
             </View>
 
             <View style={styles.topPillRow}>
+              <Pressable
+                onPress={() => setShowAccount(true)}
+                style={({ pressed }) => [styles.pillBtn, account ? styles.pillBtnAccent : styles.pillBtnDim, pressed && { opacity: 0.7 }]}
+              >
+                <Text style={account ? styles.pillBtnTextAccent : styles.pillBtnTextDim}>
+                  {account ? `LV${account.profile.level}` : 'SIGN IN'}
+                </Text>
+              </Pressable>
               <Pressable
                 onPress={() => setShowSettings(true)}
                 hitSlop={8}
@@ -382,6 +406,19 @@ export function HomeScreen({ onCheckUpdate }: { onCheckUpdate?: () => void } = {
       <ControlsEditorModal
         visible={showControlsEditor}
         onClose={() => setShowControlsEditor(false)}
+      />
+
+      <AccountModal
+        visible={showAccount}
+        defaultCallsign={name}
+        onClose={() => setShowAccount(false)}
+        onSessionChange={(next) => {
+          setAccount(next);
+          if (!next) {
+            setShowAccount(false);
+            onSignedOut?.();
+          }
+        }}
       />
     </View>
   );

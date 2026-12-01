@@ -23,8 +23,14 @@ export function ResultsScreen() {
     if ((me?.kills ?? 0) >= 5) medals.push('ace');
     if ((me?.deaths ?? 0) === 0 && (me?.kills ?? 0) > 0) medals.push('survivor');
     if ((me?.kills ?? 0) >= 10) medals.push('rampage');
-    addProgress(xpEarned, medals).then(setProg);
-  }, [r, won, me?.kills, me?.deaths, xpEarned]);
+    addProgress(xpEarned, medals, {
+      kills: me?.kills ?? 0,
+      deaths: me?.deaths ?? 0,
+      won,
+      score: xpEarned,
+      callsign: me?.name,
+    }).then(setProg);
+  }, [r, won, me?.kills, me?.deaths, me?.name, xpEarned]);
 
   if (!r) return null;
 
