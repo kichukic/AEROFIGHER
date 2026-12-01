@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { AccountSession, loginWithPhone } from '../api/account';
+import { AccountSession, completePhoneSignup, verifyPhoneOtp } from '../api/account';
 import { MenuBackdrop } from './MenuBackdrop';
+import { PhoneVerifyModal } from './PhoneVerifyModal';
 import { theme } from './ui';
 
 const ICON = require('../../assets/icon.png');
@@ -13,16 +14,42 @@ export function AuthScreen({
   defaultCallsign: string;
   onSuccess: (session: AccountSession) => void;
 }) {
-  const [phone, setPhone] = useState('');
   const [callsign, setCallsign] = useState(defaultCallsign);
+  const [showOtp, setShowOtp] = useState(false);
+  const [pendingTicket, setPendingTicket] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = async () => {
+  const handleOtpVerified = async (accessToken: string) => {
+    setShowOtp(false);
     setBusy(true);
     setError(null);
     try {
-      const session = await loginWithPhone(phone, callsign);
+      const res = await verifyPhoneOtp(accessToken);
+      if (res.status === 'done') {
+        onSuccess(res.session);
+      } else {
+        const chosenName = callsign.trim() || res.suggestedName || 'Pilot';
+        if (chosenName) {
+          const session = await completePhoneSignup(res.ticket, chosenName);
+          onSuccess(session);
+        } else {
+          setPendingTicket(res.ticket);
+        }
+      }
+    } catch (e) {
+      setError(String((e as Error)?.message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const finishSignup = async () => {
+    if (!pendingTicket) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const session = await completePhoneSignup(pendingTicket, callsign.trim() || 'Pilot');
       onSuccess(session);
     } catch (e) {
       setError(String((e as Error)?.message ?? e));
@@ -39,26 +66,17 @@ export function AuthScreen({
           <Image source={ICON} style={styles.logo} />
           <View>
             <Text style={styles.title}>AEROFIGHTER</Text>
-            <Text style={styles.subtitle}>PILOT REGISTRATION & CLOUD HANGAR</Text>
+            <Text style={styles.subtitle}>OTP VERIFIED PILOT ACCOUNT</Text>
           </View>
         </View>
 
         <Text style={styles.desc}>
-          Sign in or create your pilot account with your mobile number to enter the airbase and sync scores, medals, and unlocked aircraft.
+          {pendingTicket
+            ? 'Mobile verified! Confirm your pilot callsign to create your cloud account.'
+            : 'Verify your mobile number via SMS OTP to sign in or create your AeroFighter account and sync XP, medals, and unlocks.'}
         </Text>
 
         {error ? <Text style={styles.errText}>{error}</Text> : null}
-
-        <Text style={styles.label}>MOBILE NUMBER (WITH COUNTRY CODE)</Text>
-        <TextInput
-          value={phone}
-          onChangeText={setPhone}
-          keyboardType="phone-pad"
-          placeholder="e.g. 919876543210"
-          placeholderTextColor="#64748b"
-          style={styles.input}
-          editable={!busy}
-        />
 
         <Text style={styles.label}>PILOT CALLSIGN</Text>
         <TextInput
@@ -71,14 +89,33 @@ export function AuthScreen({
           editable={!busy}
         />
 
-        <Pressable
-          disabled={busy}
-          onPress={submit}
-          style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.85 }, busy && { opacity: 0.55 }]}
-        >
-          {busy ? <ActivityIndicator color="#04111d" /> : <Text style={styles.primaryText}>SIGN IN / CREATE ACCOUNT  ›</Text>}
-        </Pressable>
+        {pendingTicket ? (
+          <Pressable
+            disabled={busy}
+            onPress={finishSignup}
+            style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.85 }, busy && { opacity: 0.55 }]}
+          >
+            {busy ? <ActivityIndicator color="#04111d" /> : <Text style={styles.primaryText}>CREATE ACCOUNT  ›</Text>}
+          </Pressable>
+        ) : (
+          <Pressable
+            disabled={busy}
+            onPress={() => {
+              setError(null);
+              setShowOtp(true);
+            }}
+            style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.85 }, busy && { opacity: 0.55 }]}
+          >
+            {busy ? <ActivityIndicator color="#04111d" /> : <Text style={styles.primaryText}>VERIFY MOBILE WITH OTP  ›</Text>}
+          </Pressable>
+        )}
       </View>
+
+      <PhoneVerifyModal
+        visible={showOtp}
+        onVerified={handleOtpVerified}
+        onClose={() => setShowOtp(false)}
+      />
     </KeyboardAvoidingView>
   );
 }

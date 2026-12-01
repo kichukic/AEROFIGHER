@@ -75,6 +75,58 @@ export async function saveStoredSession(session: AccountSession | null): Promise
   ]);
 }
 
+export type OtpAuthResult =
+  | { status: 'done'; session: AccountSession }
+  | { status: 'need_signup'; ticket: string; suggestedName?: string };
+
+export async function verifyPhoneOtp(accessToken: string): Promise<OtpAuthResult> {
+  const res = await apiFetch<
+    | { isNew: false; token: string; user: { phone?: string | null; name: string } }
+    | { isNew: true; ticket: string; suggestedName?: string }
+  >('/auth/phone', {
+    method: 'POST',
+    body: JSON.stringify({ accessToken }),
+  });
+
+  if (res.isNew) {
+    return { status: 'need_signup', ticket: res.ticket, suggestedName: res.suggestedName };
+  }
+
+  const profRes = await apiFetch<{ user: { phone?: string | null; name: string }; profile: CloudProfile }>(
+    '/aerofighter/profile',
+    { method: 'GET' },
+    res.token,
+  );
+  const session: AccountSession = {
+    token: res.token,
+    phone: profRes.user.phone ?? res.user.phone ?? '',
+    name: profRes.user.name,
+    profile: profRes.profile,
+  };
+  await saveStoredSession(session);
+  return { status: 'done', session };
+}
+
+export async function completePhoneSignup(ticket: string, callsign: string): Promise<AccountSession> {
+  const res = await apiFetch<{ token: string; user: { phone?: string | null; name: string } }>('/auth/signup', {
+    method: 'POST',
+    body: JSON.stringify({ ticket, name: callsign.trim() || 'Pilot' }),
+  });
+  const profRes = await apiFetch<{ user: { phone?: string | null; name: string }; profile: CloudProfile }>(
+    '/aerofighter/profile',
+    { method: 'GET' },
+    res.token,
+  );
+  const session: AccountSession = {
+    token: res.token,
+    phone: profRes.user.phone ?? res.user.phone ?? '',
+    name: profRes.user.name,
+    profile: profRes.profile,
+  };
+  await saveStoredSession(session);
+  return session;
+}
+
 export async function loginWithPhone(phone: string, callsign?: string): Promise<AccountSession> {
   const res = await apiFetch<{
     token: string;
