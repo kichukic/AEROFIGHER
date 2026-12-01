@@ -1280,12 +1280,16 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     canvas.drawPath(c.missileBody, c.p.missileShadow);
     canvas.restore();
 
-    // Billowing expanding smoke trail with slight turbulence
-    for (let i = 1; i <= 7; i++) {
-      const puffX = mx - cosA * (11 + i * 10.5);
-      const puffY = my - sinA * (11 + i * 10.5);
-      c.p.trail.setAlphaf(Math.max(0, 0.52 - i * 0.068));
-      canvas.drawCircle(puffX, puffY, (2.6 + i * 0.95) * ms.scale, c.p.trail);
+    // Billowing expanding smoke trail with slight turbulence (lingers briefly)
+    for (let i = 1; i <= 11; i++) {
+      const dist = 12 + i * 9.5;
+      const turb = Math.sin(time * 6 + mi.id + i * 1.7) * (1.2 + i * 0.35);
+      const perpX = -sinA * turb;
+      const perpY = cosA * turb;
+      const puffX = mx - cosA * dist + perpX;
+      const puffY = my - sinA * dist + perpY;
+      c.p.trail.setAlphaf(Math.max(0, 0.46 - i * 0.042));
+      canvas.drawCircle(puffX, puffY, (2.2 + i * 1.05) * ms.scale, c.p.trail);
     }
     c.p.trail.setAlphaf(0.35);
 
@@ -1438,6 +1442,20 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     if (!protectedBlink) {
       const thr = Math.max(0, Math.min(1, (p.speed - st.minSpeed) / (st.maxSpeed - st.minSpeed)));
       const isHit = w.time < (p.hitFlashUntil ?? 0);
+      // Smoke trail behind the plane while flying through a cloud
+      if (p.inCloud) {
+        const cosP = Math.cos(pose.angle);
+        const sinP = Math.sin(pose.angle);
+        for (let i = 1; i <= 14; i++) {
+          const dist = 6 + i * 8;
+          const turb = Math.sin(time * 4 + i * 1.3) * (1.2 + i * 0.3);
+          const px = pose.x - cosP * dist - sinP * turb;
+          const py = pose.y - sinP * dist + cosP * turb;
+          c.p.fxSmoke.setAlphaf(Math.max(0, 0.55 - i * 0.035));
+          canvas.drawCircle(px, py, (2.6 + i * 1.1) * (st.radius * ART_SCALE / 12), c.p.fxSmoke);
+        }
+        c.p.trail.setAlphaf(0.35);
+      }
       drawPlane(canvas, p.type, pose.x, pose.y, pose.angle, st.radius * ART_SCALE, planeColor(w, p, s.myId), thr, time, p.bank ?? 0, isHit);
 
       // Supersonic Mach vapor shock cone during dash / boost / overdrive

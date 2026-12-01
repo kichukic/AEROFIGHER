@@ -96,6 +96,10 @@ export interface Missile {
   target: string | null;
   life: number;
   lostLock?: boolean;
+  /** Time until which a lost lock cannot be re-acquired (breathing room after an evade). */
+  lostLockUntil?: number;
+  /** True once the missile has performed its single return pass after a miss. */
+  returned?: boolean;
 }
 
 export interface Pickup {

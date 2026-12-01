@@ -104,11 +104,21 @@ sub = sweep(n, 110, 26)
 a, b = noise_lp(n, 0.055), noise_lp(n, 0.32)
 write('explode', [(sub[i] * 0.65 + a[i] * 1.1 + b[i] * 0.55 * (1 - i / n)) * env(i, n, 0.004, 1.45) for i in range(n)])
 
-# 6) Missile launch: roaring ignition whoosh + rising seeker tone
-n = int(SR * 0.48)
-nz = noise_lp(n, 0.28)
-sw = sweep(n, 260, 1100)
-write('missile', [(nz[i] * 0.85 + sw[i] * 0.3) * env(i, n, 0.04, 1.15) for i in range(n)])
+# 6) Missile launch: roaring ignition whoosh + rising seeker tone + thrust rumble
+n = int(SR * 0.72)
+nz_hi = noise_lp(n, 0.55)
+nz_lo = noise_lp(n, 0.12)
+sw = sweep(n, 180, 980)
+rumble = sweep(n, 48, 32, math.sin)
+samples_missile = []
+for i in range(n):
+    t = i / SR
+    thrust = nz_hi[i] * math.exp(-t * 6.0) * 1.1 + nz_lo[i] * 0.6
+    whoosh = math.sin(2 * math.pi * (260 + 840 * (t / (n/SR))) * t) * 0.35 * (0.4 + 0.6 * (i / n))
+    rum = rumble[i] * 0.25 * math.exp(-t * 1.8)
+    tail = nz_lo[i] * 0.4 * math.exp(-max(0, t - 0.35) * 4.0)
+    samples_missile.append(math.tanh((thrust + whoosh + rum + tail) * 1.25))
+write('missile', samples_missile)
 
 # 7) Pickup: bright rising arcade arpeggio
 notes = [660, 880, 1320, 1760]
