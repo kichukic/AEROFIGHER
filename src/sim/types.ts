@@ -190,6 +190,9 @@ export interface World {
   teamScores: [number, number];
   /** Events produced during the most recent step(s); consumers drain this. */
   events: GameEvent[];
+  /** Screen-shake expiry time (visual). */
+  shakeUntil?: number;
+  shakeMag?: number;
 }
 
 export interface PlayerSlot {

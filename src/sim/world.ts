@@ -163,6 +163,8 @@ export function createWorld(config: MatchConfig, slots: PlayerSlot[], seed = 123
     winnerTeam: null,
     teamScores: [0, 0],
     events: [],
+    shakeUntil: 0,
+    shakeMag: 0,
   };
   if (config.mode === 'ctf') {
     const y = config.arenaH / 2;
@@ -1148,6 +1150,12 @@ export function step(w: World, inputs: Record<string, Input | undefined>, dt = D
   stepBirds(w, dt);
   stepFlags(w);
   checkEnd(w);
+  // Screen shake on explosions
+  if (w.events.some((e) => e.t === 'explode')) {
+    const big = w.events.some((e) => e.t === 'explode' && (e as any).big);
+    w.shakeUntil = w.time + (big ? 0.35 : 0.18);
+    w.shakeMag = big ? 12 : 6;
+  }
 }
 
 /** Returns planes ordered for a scoreboard. */

@@ -1045,6 +1045,12 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
   canvas.save();
   canvas.scale(zoom, zoom);
   canvas.translate(wvw / 2 - cam.x, wvh / 2 - cam.y);
+  // Screen shake on recent explosions
+  if ((w.shakeUntil ?? 0) > w.time) {
+    const mag = w.shakeMag ?? 6;
+    const decay = Math.max(0, ((w.shakeUntil ?? 0) - w.time) / 0.35);
+    canvas.translate((Math.random() - 0.5) * mag * decay, (Math.random() - 0.5) * mag * decay);
+  }
 
   // Arena in map sky colour; the area outside is tinted as the danger zone.
   const m = 2000;
@@ -1442,6 +1448,21 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     if (!protectedBlink) {
       const thr = Math.max(0, Math.min(1, (p.speed - st.minSpeed) / (st.maxSpeed - st.minSpeed)));
       const isHit = w.time < (p.hitFlashUntil ?? 0);
+      // Contrails at high speed
+      const speedRatio = (p.speed - st.minSpeed) / Math.max(1, st.maxSpeed - st.minSpeed);
+      if (speedRatio > 0.55) {
+        const cosP = Math.cos(pose.angle);
+        const sinP = Math.sin(pose.angle);
+        const intensity = Math.min(1, (speedRatio - 0.55) / 0.45);
+        for (let i = 1; i <= 6; i++) {
+          const dist = 10 + i * 11;
+          const px = pose.x - cosP * dist;
+          const py = pose.y - sinP * dist;
+          c.p.trail.setAlphaf(Math.max(0, 0.32 * intensity - i * 0.04));
+          canvas.drawCircle(px, py, (1.4 + i * 0.5) * (st.radius * ART_SCALE / 12), c.p.trail);
+        }
+        c.p.trail.setAlphaf(0.35);
+      }
       // Smoke trail behind the plane while flying through a cloud
       if (p.inCloud) {
         const cosP = Math.cos(pose.angle);
@@ -1457,6 +1478,19 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
         c.p.trail.setAlphaf(0.35);
       }
       drawPlane(canvas, p.type, pose.x, pose.y, pose.angle, st.radius * ART_SCALE, planeColor(w, p, s.myId), thr, time, p.bank ?? 0, isHit);
+      // Damage decals when heavily damaged
+      const hpRatio = p.hp / Math.max(1, PLANES[p.type].hp);
+      if (hpRatio < 0.55) {
+        canvas.save();
+        canvas.translate(pose.x, pose.y);
+        canvas.rotate((pose.angle * 180) / Math.PI, 0, 0);
+        const sev = 1 - hpRatio / 0.55;
+        c.p.fxSmoke.setAlphaf(0.35 + sev * 0.4);
+        canvas.drawCircle(-0.2 * st.radius * 0.1, 0.15 * st.radius * 0.1, (0.35 + sev * 0.25) * st.radius * ART_SCALE * 0.5, c.p.fxSmoke);
+        canvas.drawCircle(0.35 * st.radius * 0.1, -0.2 * st.radius * 0.1, (0.28 + sev * 0.2) * st.radius * ART_SCALE * 0.45, c.p.fxSmoke);
+        canvas.drawCircle(-0.5 * st.radius * 0.1, -0.1 * st.radius * 0.1, (0.22 + sev * 0.15) * st.radius * ART_SCALE * 0.4, c.p.fxSmoke);
+        canvas.restore();
+      }
 
       // Supersonic Mach vapor shock cone during dash / boost / overdrive
       if (w.time < p.dashUntil || w.time < p.boostUntil || w.time < (p.overdriveUntil ?? 0)) {
