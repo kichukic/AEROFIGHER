@@ -69,9 +69,12 @@ export function HomeScreen({ onCheckUpdate }: { onCheckUpdate?: () => void } = {
               <View style={styles.topPillRow}>
                 <Pressable
                   onPress={() => setShowSettings(true)}
-                  style={({ pressed }) => [styles.pillBtn, styles.pillBtnCyan, pressed && { opacity: 0.7 }]}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Settings"
+                  style={({ pressed }) => [styles.gearBtn, pressed && { opacity: 0.7, transform: [{ rotate: '30deg' }] }]}
                 >
-                  <Text style={styles.pillBtnTextCyan}>⚙ SETTINGS</Text>
+                  <Text style={styles.gearIcon}>{'\u2699\uFE0E'}</Text>
                 </Pressable>
               </View>
             </View>
@@ -191,9 +194,12 @@ export function HomeScreen({ onCheckUpdate }: { onCheckUpdate?: () => void } = {
             <View style={styles.topPillRow}>
               <Pressable
                 onPress={() => setShowSettings(true)}
-                style={({ pressed }) => [styles.pillBtn, styles.pillBtnCyan, pressed && { opacity: 0.7 }]}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Settings"
+                style={({ pressed }) => [styles.gearBtn, pressed && { opacity: 0.7, transform: [{ rotate: '30deg' }] }]}
               >
-                <Text style={styles.pillBtnTextCyan}>⚙ SETTINGS</Text>
+                <Text style={styles.gearIcon}>{'\u2699\uFE0E'}</Text>
               </Pressable>
             </View>
           </View>
@@ -454,6 +460,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+  },
+  gearBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: 'rgba(0, 229, 255, 0.55)',
+    backgroundColor: 'rgba(0, 229, 255, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gearIcon: {
+    color: '#00e5ff',
+    fontSize: 22,
+    lineHeight: 26,
+    fontWeight: '900',
+    textAlign: 'center',
   },
   pillBtn: {
     paddingHorizontal: 8,

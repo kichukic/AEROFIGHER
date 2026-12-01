@@ -9,7 +9,7 @@ interface SettingsModalProps {
   visible: boolean;
   onClose: () => void;
   onOpenControlsEditor: () => void;
-  onOpenGuide: () => void;
+  onOpenGuide?: () => void;
   onCheckUpdate?: () => void;
 }
 
@@ -89,6 +89,7 @@ export function SettingsModal({
 
           {/* Controls Layout */}
           <Text style={styles.sectionLabel}>CONTROLS LAYOUT ({orientation.toUpperCase()})</Text>
+          <Text style={styles.hint}>Drag the joystick, FIRE, MISSILE, special and AUTO buttons wherever you like. Each orientation keeps its own layout.</Text>
           <View style={styles.row}>
             <Pressable
               onPress={() => {
@@ -107,9 +108,13 @@ export function SettingsModal({
             </Pressable>
           </View>
 
-          {/* Help & Updates */}
-          <Text style={styles.sectionLabel}>SYSTEM & HELP</Text>
+          {/* Help & Updates (home screen only) */}
+          {onOpenGuide || onCheckUpdate ? (
+            <Text style={styles.sectionLabel}>SYSTEM & HELP</Text>
+          ) : null}
+          {onOpenGuide || onCheckUpdate ? (
           <View style={styles.row}>
+            {onOpenGuide ? (
             <Pressable
               onPress={() => {
                 onClose();
@@ -119,6 +124,7 @@ export function SettingsModal({
             >
               <Text style={styles.toggleText}>📖 HOTSPOT GUIDE</Text>
             </Pressable>
+            ) : null}
             {onCheckUpdate ? (
               <Pressable
                 onPress={() => {
@@ -131,6 +137,7 @@ export function SettingsModal({
               </Pressable>
             ) : null}
           </View>
+          ) : null}
 
           <Pressable onPress={onClose} style={({ pressed }) => [styles.doneBtn, pressed && { opacity: 0.85 }]}>
             <Text style={styles.doneBtnText}>DONE</Text>
@@ -215,6 +222,12 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 1.3,
     marginTop: 10,
+    marginBottom: 6,
+  },
+  hint: {
+    color: theme.dim,
+    fontSize: 10,
+    lineHeight: 14,
     marginBottom: 6,
   },
   row: {

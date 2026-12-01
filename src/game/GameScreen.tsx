@@ -2,7 +2,7 @@ import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useRef, 
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Canvas, createPicture, Picture, SkPicture } from '@shopify/react-native-skia';
 import { useKeepAwake } from 'expo-keep-awake';
-import { finishMatch, leaveToHome, setOrientation, useApp } from '../store/app';
+import { finishMatch, leaveToHome, useApp } from '../store/app';
 import { GameEvent, IDLE_INPUT, Input } from '../sim/types';
 import { SPECIALS } from '../sim/planes';
 import { Controls } from './Controls';
@@ -12,8 +12,9 @@ import { warmPlaneSprite } from './planeArt';
 import { warmTerrainCache } from './terrainArt';
 import { MAPS } from '../sim/maps';
 import { GameSession } from './session';
+import { SettingsModal } from '../screens/SettingsModal';
 import { startBgm, stopBgm } from './audio';
-import { Feedback } from './feedback';
+import { Feedback, FeedbackSettings } from './feedback';
 import { findAutoFireTarget, findLockTarget } from '../sim/world';
 
 const MemoControls = memo(Controls);
@@ -63,13 +64,13 @@ export function GameScreen() {
   const session = useApp((s) => s.session);
   const sound = useApp((s) => s.sound);
   const vibration = useApp((s) => s.vibration);
-  const orientation = useApp((s) => s.orientation);
   const inputRef = useRef<Input>(IDLE_INPUT);
   const { width, height } = useWindowDimensions();
   const canvasRef = useRef<GameCanvasHandle | null>(null);
   const hudRef = useRef<HudHandle | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [editControls, setEditControls] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [autoFire, setAutoFire] = useState(true);
   const [autoFiring, setAutoFiring] = useState(false);
   const [ctrlState, setCtrlState] = useState({ missiles: 0, specialCdTenths: 0, hasMissileLock: false, ended: false });
@@ -86,17 +87,27 @@ export function GameScreen() {
     autoFireRef.current = autoFire;
   }, [autoFire]);
 
+  // Live-mutable feedback settings so toggling sound/vibration mid-match never restarts the game loop.
+  const feedbackSettings = useRef<FeedbackSettings>({ sound, vibration });
+  useEffect(() => {
+    feedbackSettings.current.sound = sound;
+    feedbackSettings.current.vibration = vibration;
+  }, [sound, vibration]);
   useEffect(() => {
     if (!session) return;
     if (sound) startBgm(0.2);
     else stopBgm();
+  }, [session, sound]);
+
+  useEffect(() => {
+    if (!session) return;
     const { config, planes } = session.world;
     warmTerrainCache(config.map, config.arenaW, config.arenaH, MAPS[config.map].palette);
     for (const p of planes) {
       warmPlaneSprite(p.type, planeColor(session.world, p, session.myId));
     }
     const fx = new FxSystem();
-    const feedback = new Feedback(session, { sound, vibration });
+    const feedback = new Feedback(session, feedbackSettings.current);
     let shake = 0;
     let lastHp = -1;
     const cam = { x: session.world.config.arenaW / 2, y: session.world.config.arenaH / 2 };
@@ -249,7 +260,7 @@ export function GameScreen() {
       stopBgm();
       cancelAnimationFrame(raf);
     };
-  }, [session, sound, vibration]);
+  }, [session]);
 
   const onToggleAutoFire = useCallback(() => setAutoFire((v) => !v), []);
   const onDoneEditing = useCallback(() => setEditControls(false), []);
@@ -308,56 +319,22 @@ export function GameScreen() {
             </View>
             <Pressable
               style={[styles.dialogBtn, { width: '100%', alignItems: 'center', marginTop: 10, backgroundColor: '#0c1a2e', borderWidth: 1.5, borderColor: '#00e5ff' }]}
-              onPress={() => {
-                setConfirmLeave(false);
-                setEditControls(true);
-              }}
+              onPress={() => setShowSettings(true)}
             >
-              <Text style={[styles.dialogBtnText, { color: '#00e5ff' }]}>CUSTOMIZE CONTROLS</Text>
+              <Text style={[styles.dialogBtnText, { color: '#00e5ff' }]}>{'\u2699\uFE0E'} SETTINGS</Text>
             </Pressable>
-            <View style={{ width: '100%', marginTop: 14 }}>
-              <Text style={[styles.dialogNote, { textAlign: 'center', marginBottom: 8 }]}>SCREEN ORIENTATION</Text>
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                <Pressable
-                  style={[
-                    styles.dialogBtn,
-                    {
-                      flex: 1,
-                      alignItems: 'center',
-                      backgroundColor: orientation === 'portrait' ? '#ffd23f' : '#0c1a2e',
-                      borderWidth: 1.5,
-                      borderColor: orientation === 'portrait' ? '#ffd23f' : 'rgba(255,255,255,0.28)',
-                    },
-                  ]}
-                  onPress={() => setOrientation('portrait')}
-                >
-                  <Text style={[styles.dialogBtnText, { color: orientation === 'portrait' ? '#04111d' : '#ffffff' }]}>
-                    📱 PORTRAIT {orientation === 'portrait' ? '●' : ''}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  style={[
-                    styles.dialogBtn,
-                    {
-                      flex: 1,
-                      alignItems: 'center',
-                      backgroundColor: orientation === 'landscape' ? '#00e5ff' : '#0c1a2e',
-                      borderWidth: 1.5,
-                      borderColor: orientation === 'landscape' ? '#00e5ff' : 'rgba(255,255,255,0.28)',
-                    },
-                  ]}
-                  onPress={() => setOrientation('landscape')}
-                >
-                  <Text style={[styles.dialogBtnText, { color: orientation === 'landscape' ? '#04111d' : '#ffffff' }]}>
-                    🔄 LANDSCAPE {orientation === 'landscape' ? '●' : ''}
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
             {session.kind !== 'solo' ? <Text style={styles.dialogNote}>The game keeps running while this is open.</Text> : null}
           </View>
         </View>
       ) : null}
+      <SettingsModal
+        visible={showSettings}
+        onClose={() => setShowSettings(false)}
+        onOpenControlsEditor={() => {
+          setConfirmLeave(false);
+          setEditControls(true);
+        }}
+      />
     </View>
   );
 }

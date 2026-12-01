@@ -11,6 +11,23 @@ import { BotDifficulty, GameMode, MapId, MatchConfig, Plane, PlaneType, PlayerSl
 export type ControlId = 'stick' | 'fire' | 'missile' | 'special' | 'auto';
 export type ControlsLayout = Partial<Record<ControlId, { x: number; y: number }>>;
 const CONTROLS_KEY = 'aerofighter-controls-v1';
+const CONTROL_PREFS_KEY = 'aerofighter-control-prefs-v1';
+export type StickMode = 'floating' | 'fixed';
+export type ControlSizes = Partial<Record<ControlId, number>>;
+export interface ControlPrefs {
+  /** Per-orientation size multiplier for each control (1 = default). */
+  sizes: { portrait: ControlSizes; landscape: ControlSizes };
+  /** Opacity of the on-screen controls during play (0.25..1). */
+  opacity: number;
+  /** Floating: joystick appears where the thumb lands. Fixed: joystick stays put. */
+  stickMode: StickMode;
+}
+export const CONTROL_IDS: ControlId[] = ['stick', 'fire', 'missile', 'special', 'auto'];
+export const MIN_CONTROL_SIZE = 0.6;
+export const MAX_CONTROL_SIZE = 1.8;
+export const MIN_CONTROL_OPACITY = 0.25;
+const DEFAULT_CONTROL_PREFS: ControlPrefs = { sizes: { portrait: {}, landscape: {} }, opacity: 1, stickMode: 'floating' };
+const SETTINGS_KEY = 'aerofighter-settings-v1';
 
 export type Screen = 'home' | 'solo' | 'hostLobby' | 'join' | 'clientLobby' | 'game' | 'results';
 
@@ -38,6 +55,7 @@ interface AppState {
   vibration: boolean;
   orientation: 'portrait' | 'landscape';
   controlsLayout: { portrait: ControlsLayout; landscape: ControlsLayout };
+  controlPrefs: ControlPrefs;
 }
 
 export const useApp = create<AppState>(() => ({
@@ -54,6 +72,7 @@ export const useApp = create<AppState>(() => ({
   vibration: true,
   orientation: 'portrait',
   controlsLayout: { portrait: {}, landscape: {} },
+  controlPrefs: DEFAULT_CONTROL_PREFS,
 }));
 
 const set = useApp.setState;
@@ -62,10 +81,38 @@ const get = useApp.getState;
 export const go = (screen: Screen) => set({ screen, error: null });
 export const setName = (playerName: string) => set({ playerName: playerName.slice(0, 16) });
 export const setPlaneType = (planeType: PlaneType) => set({ planeType });
-export const toggleSound = () => set((s) => ({ sound: !s.sound }));
-export const toggleVibration = () => set((s) => ({ vibration: !s.vibration }));
+function saveSettings() {
+  const { sound, vibration, orientation } = get();
+  AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ sound, vibration, orientation })).catch(() => {});
+}
+
+/** Restores saved audio/haptics/orientation settings. Call once at startup, before locking orientation. */
+export async function loadSettings() {
+  try {
+    const raw = await AsyncStorage.getItem(SETTINGS_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as { sound?: unknown; vibration?: unknown; orientation?: unknown };
+    set({
+      ...(typeof parsed.sound === 'boolean' ? { sound: parsed.sound } : {}),
+      ...(typeof parsed.vibration === 'boolean' ? { vibration: parsed.vibration } : {}),
+      ...(parsed.orientation === 'portrait' || parsed.orientation === 'landscape' ? { orientation: parsed.orientation } : {}),
+    });
+  } catch {
+    // ignore corrupt storage
+  }
+}
+
+export const toggleSound = () => {
+  set((s) => ({ sound: !s.sound }));
+  saveSettings();
+};
+export const toggleVibration = () => {
+  set((s) => ({ vibration: !s.vibration }));
+  saveSettings();
+};
 export const setOrientation = async (orientation: 'portrait' | 'landscape') => {
   set({ orientation });
+  saveSettings();
   try {
     if (orientation === 'landscape') {
       // LANDSCAPE_RIGHT (value 7) maps to ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE on Android,
@@ -87,6 +134,21 @@ export const toggleOrientation = async () => {
 export const clearError = () => set({ error: null });
 
 export async function loadControlsLayout() {
+  try {
+    const rawPrefs = await AsyncStorage.getItem(CONTROL_PREFS_KEY);
+    if (rawPrefs) {
+      const p = JSON.parse(rawPrefs) as Partial<ControlPrefs>;
+      set({
+        controlPrefs: {
+          sizes: { portrait: p.sizes?.portrait ?? {}, landscape: p.sizes?.landscape ?? {} },
+          opacity: typeof p.opacity === 'number' ? Math.min(1, Math.max(MIN_CONTROL_OPACITY, p.opacity)) : 1,
+          stickMode: p.stickMode === 'fixed' ? 'fixed' : 'floating',
+        },
+      });
+    }
+  } catch {
+    // ignore corrupt storage
+  }
   try {
     const raw = await AsyncStorage.getItem(CONTROLS_KEY);
     if (!raw) return;
@@ -112,11 +174,39 @@ export function setControlPos(ori: 'portrait' | 'landscape', id: ControlId, x: n
   AsyncStorage.setItem(CONTROLS_KEY, JSON.stringify(next)).catch(() => {});
 }
 
+function setControlPrefs(next: ControlPrefs) {
+  set({ controlPrefs: next });
+  AsyncStorage.setItem(CONTROL_PREFS_KEY, JSON.stringify(next)).catch(() => {});
+}
+
+/** Grows/shrinks one control, or every control when `id` is null. */
+export function adjustControlSize(ori: 'portrait' | 'landscape', id: ControlId | null, delta: number) {
+  const prefs = get().controlPrefs;
+  const sizes = { ...prefs.sizes[ori] };
+  for (const c of id ? [id] : CONTROL_IDS) {
+    const cur = sizes[c] ?? 1;
+    sizes[c] = Math.round(Math.min(MAX_CONTROL_SIZE, Math.max(MIN_CONTROL_SIZE, cur + delta)) * 10) / 10;
+  }
+  setControlPrefs({ ...prefs, sizes: { ...prefs.sizes, [ori]: sizes } });
+}
+
+export function setControlsOpacity(opacity: number) {
+  const v = Math.round(Math.min(1, Math.max(MIN_CONTROL_OPACITY, opacity)) * 100) / 100;
+  setControlPrefs({ ...get().controlPrefs, opacity: v });
+}
+
+export function setStickMode(stickMode: StickMode) {
+  setControlPrefs({ ...get().controlPrefs, stickMode });
+}
+
+/** Restores default positions and sizes for one orientation. */
 export function resetControlsLayout(ori: 'portrait' | 'landscape') {
   const prev = get().controlsLayout;
   const next = { ...prev, [ori]: {} };
   set({ controlsLayout: next });
   AsyncStorage.setItem(CONTROLS_KEY, JSON.stringify(next)).catch(() => {});
+  const prefs = get().controlPrefs;
+  setControlPrefs({ ...prefs, sizes: { ...prefs.sizes, [ori]: {} } });
 }
 
 const newSeed = () => Math.floor(Math.random() * 2 ** 31);

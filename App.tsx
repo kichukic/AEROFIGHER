@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { BackHandler, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as ScreenOrientation from 'expo-screen-orientation';
-import { go, leaveToHome, loadControlsLayout, useApp } from './src/store/app';
+import { go, leaveToHome, loadControlsLayout, loadSettings, useApp } from './src/store/app';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { SoloScreen } from './src/screens/SoloScreen';
 import { HostLobbyScreen } from './src/screens/HostLobbyScreen';
@@ -25,13 +25,18 @@ export default function App() {
     checkForUpdate().then((u) => {
       if (u) setUpdate(u);
     }).catch(() => {});
-    // Strictly lock orientation based on user choice, completely ignoring sensor
-    const target = useApp.getState().orientation;
-    ScreenOrientation.lockAsync(
-      target === 'landscape'
-        ? ScreenOrientation.OrientationLock.LANDSCAPE_RIGHT
-        : ScreenOrientation.OrientationLock.PORTRAIT_UP
-    ).catch(() => {});
+    // Restore saved settings, then strictly lock orientation based on the user's choice (ignoring the sensor).
+    loadSettings()
+      .catch(() => {})
+      .then(() => {
+        const target = useApp.getState().orientation;
+        return ScreenOrientation.lockAsync(
+          target === 'landscape'
+            ? ScreenOrientation.OrientationLock.LANDSCAPE_RIGHT
+            : ScreenOrientation.OrientationLock.PORTRAIT_UP
+        );
+      })
+      .catch(() => {});
   }, []);
 
   // Android back button: step back sensibly instead of exiting the app.
