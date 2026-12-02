@@ -16,15 +16,19 @@ import {
 } from '../api/account';
 import { theme } from './ui';
 
+export type AccountTab = 'account' | 'friends' | 'peoples' | 'board';
+
 interface Props {
   visible: boolean;
   defaultCallsign: string;
+  initialTab?: AccountTab;
   onClose: () => void;
   onSessionChange?: (session: AccountSession | null) => void;
 }
 
-export function AccountModal({ visible, defaultCallsign, onClose, onSessionChange }: Props) {
-  const [tab, setTab] = useState<'account' | 'peoples' | 'board'>('account');
+export function AccountModal({ visible, defaultCallsign, initialTab = 'account', onClose, onSessionChange }: Props) {
+  const [tab, setTab] = useState<AccountTab>(initialTab);
+  const [wasVisible, setWasVisible] = useState(visible);
   const [session, setSession] = useState<AccountSession | null>(null);
   const [phone, setPhone] = useState('');
   const [callsign, setCallsign] = useState(defaultCallsign);
@@ -37,24 +41,12 @@ export function AccountModal({ visible, defaultCallsign, onClose, onSessionChang
   const [search, setSearch] = useState('');
   const [actingId, setActingId] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!visible) return;
-    getStoredSession().then((s) => {
-      setErr(null);
-      setCallsign(defaultCallsign);
-      setSession(s);
-      if (s) {
-        refreshCloudProfile()
-          .then((fresh) => {
-            if (fresh) {
-              setSession(fresh);
-              onSessionChange?.(fresh);
-            }
-          })
-          .catch(() => {});
-      }
-    });
-  }, [visible, defaultCallsign, onSessionChange]);
+  if (visible && !wasVisible) {
+    setWasVisible(true);
+    setTab(initialTab);
+  } else if (!visible && wasVisible) {
+    setWasVisible(false);
+  }
 
   const loadBoard = async () => {
     setLoadingBoard(true);
@@ -79,6 +71,30 @@ export function AccountModal({ visible, defaultCallsign, onClose, onSessionChang
       setLoadingPeoples(false);
     }
   };
+
+  useEffect(() => {
+    if (!visible) return;
+    getStoredSession().then((s) => {
+      setErr(null);
+      setCallsign(defaultCallsign);
+      setSession(s);
+      if (initialTab === 'peoples' || initialTab === 'friends') {
+        loadPeoples();
+      } else if (initialTab === 'board') {
+        loadBoard();
+      }
+      if (s) {
+        refreshCloudProfile()
+          .then((fresh) => {
+            if (fresh) {
+              setSession(fresh);
+              onSessionChange?.(fresh);
+            }
+          })
+          .catch(() => {});
+      }
+    });
+  }, [visible, initialTab, defaultCallsign, onSessionChange]);
 
   const handleFriendAction = async (person: GlobalPerson) => {
     setActingId(person.userId);
@@ -154,12 +170,21 @@ export function AccountModal({ visible, defaultCallsign, onClose, onSessionChang
             </Pressable>
             <Pressable
               onPress={() => {
+                setTab('friends');
+                loadPeoples();
+              }}
+              style={[styles.tabBtn, tab === 'friends' && styles.tabActive]}
+            >
+              <Text style={[styles.tabText, tab === 'friends' && { color: theme.cyan }]}>FRIENDS</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
                 setTab('peoples');
                 loadPeoples();
               }}
               style={[styles.tabBtn, tab === 'peoples' && styles.tabActive]}
             >
-              <Text style={[styles.tabText, tab === 'peoples' && { color: theme.cyan }]}>GLOBAL PEOPLES</Text>
+              <Text style={[styles.tabText, tab === 'peoples' && { color: theme.cyan }]}>PEOPLES</Text>
             </Pressable>
             <Pressable
               onPress={() => {
@@ -168,7 +193,7 @@ export function AccountModal({ visible, defaultCallsign, onClose, onSessionChang
               }}
               style={[styles.tabBtn, tab === 'board' && styles.tabActive]}
             >
-              <Text style={[styles.tabText, tab === 'board' && { color: theme.cyan }]}>TOP PILOTS</Text>
+              <Text style={[styles.tabText, tab === 'board' && { color: theme.cyan }]}>TOP</Text>
             </Pressable>
           </View>
 
@@ -229,22 +254,38 @@ export function AccountModal({ visible, defaultCallsign, onClose, onSessionChang
                 </Pressable>
               </View>
             )
-          ) : tab === 'peoples' ? (
+          ) : tab === 'peoples' || tab === 'friends' ? (
             <View style={{ gap: 8 }}>
               <TextInput
                 value={search}
                 onChangeText={setSearch}
-                placeholder="Search pilot callsign..."
+                placeholder={tab === 'friends' ? 'Search friends...' : 'Search pilot callsign...'}
                 placeholderTextColor="#64748b"
                 style={styles.searchInput}
               />
               <ScrollView style={{ maxHeight: 260 }} contentContainerStyle={{ gap: 6 }}>
                 {loadingPeoples ? (
                   <ActivityIndicator color={theme.cyan} style={{ marginVertical: 20 }} />
-                ) : filteredPeoples.length === 0 ? (
-                  <Text style={styles.dim}>No pilots found.</Text>
-                ) : (
-                  filteredPeoples.map((person) => {
+                ) : (() => {
+                  const list =
+                    tab === 'friends'
+                      ? filteredPeoples
+                          .filter((p) => p.relation !== 'none')
+                          .sort((a, b) => {
+                            const rank = (r: GlobalPerson['relation']) => (r === 'pending_in' ? 0 : r === 'friend' ? 1 : 2);
+                            return rank(a.relation) - rank(b.relation);
+                          })
+                      : filteredPeoples;
+                  if (list.length === 0) {
+                    return (
+                      <Text style={styles.dim}>
+                        {tab === 'friends'
+                          ? 'No friends yet. Open PEOPLES to add pilots!'
+                          : 'No pilots found.'}
+                      </Text>
+                    );
+                  }
+                  return list.map((person) => {
                     const isActing = actingId === person.userId;
                     const btnLabel =
                       person.relation === 'friend'
@@ -282,8 +323,8 @@ export function AccountModal({ visible, defaultCallsign, onClose, onSessionChang
                         </Pressable>
                       </View>
                     );
-                  })
-                )}
+                  });
+                })()}
               </ScrollView>
             </View>
           ) : (

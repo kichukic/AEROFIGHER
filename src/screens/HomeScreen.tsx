@@ -5,8 +5,8 @@ import { ErrorBanner, theme } from './ui';
 import { HangarShowcase, PLANE_LORE } from './HangarShowcase';
 import { MenuBackdrop } from './MenuBackdrop';
 import { ControlsEditorModal, SettingsModal } from './SettingsModal';
-import { AccountModal } from './AccountModal';
-import { AccountSession, getStoredSession } from '../api/account';
+import { AccountModal, AccountTab } from './AccountModal';
+import { AccountSession, fetchGlobalPeoples, getStoredSession } from '../api/account';
 import { playSfx } from '../game/audio';
 
 const COOL_CALLSIGNS = [
@@ -33,14 +33,101 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
   const [showSettings, setShowSettings] = useState(false);
   const [showControlsEditor, setShowControlsEditor] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
+  const [accountTab, setAccountTab] = useState<AccountTab>('account');
   const [account, setAccount] = useState<AccountSession | null>(null);
+  const [socialStats, setSocialStats] = useState({ friends: 0, pendingIn: 0, totalPilots: 0 });
+
+  const refreshSocial = () => {
+    fetchGlobalPeoples()
+      .then((list) => {
+        setSocialStats({
+          friends: list.filter((p) => p.relation === 'friend').length,
+          pendingIn: list.filter((p) => p.relation === 'pending_in').length,
+          totalPilots: list.length,
+        });
+      })
+      .catch(() => {});
+  };
 
   useEffect(() => {
     getStoredSession().then((s) => {
       setAccount(s);
       refreshProgression().catch(() => {});
+      if (s) refreshSocial();
     });
   }, []);
+
+  const openAccountTab = (tab: AccountTab) => {
+    if (sound) playSfx('pickup', 0.45);
+    setAccountTab(tab);
+    setShowAccount(true);
+  };
+
+  const xpProgress = (progression.xp % 1000) / 1000;
+
+  const renderSocialDeck = (compact?: boolean) => (
+    <View style={[styles.socialDeck, compact && { marginBottom: 6 }]}>
+      <Pressable
+        onPress={() => openAccountTab('friends')}
+        style={({ pressed }) => [
+          styles.socialCard,
+          socialStats.pendingIn > 0 ? styles.socialCardAlert : styles.socialCardEmerald,
+          pressed && { opacity: 0.78, transform: [{ scale: 0.97 }] },
+        ]}
+      >
+        <View style={styles.socialCardTop}>
+          <Text style={[styles.socialVal, { color: socialStats.pendingIn > 0 ? '#ffd23f' : '#2ee59d' }]}>
+            {socialStats.pendingIn > 0 ? `${socialStats.pendingIn} REQ` : `${socialStats.friends}`}
+          </Text>
+          {socialStats.pendingIn > 0 ? <View style={styles.reqDot} /> : null}
+        </View>
+        <Text style={styles.socialLbl}>FRIENDS</Text>
+      </Pressable>
+
+      <Pressable
+        onPress={() => openAccountTab('peoples')}
+        style={({ pressed }) => [
+          styles.socialCard,
+          styles.socialCardCyan,
+          pressed && { opacity: 0.78, transform: [{ scale: 0.97 }] },
+        ]}
+      >
+        <Text style={[styles.socialVal, { color: '#00e5ff' }]}>
+          {socialStats.totalPilots > 0 ? socialStats.totalPilots : 'FIND'}
+        </Text>
+        <Text style={styles.socialLbl}>PEOPLES</Text>
+      </Pressable>
+
+      <Pressable
+        onPress={() => openAccountTab('board')}
+        style={({ pressed }) => [
+          styles.socialCard,
+          styles.socialCardViolet,
+          pressed && { opacity: 0.78, transform: [{ scale: 0.97 }] },
+        ]}
+      >
+        <Text style={[styles.socialVal, { color: '#c084fc' }]}>TOP</Text>
+        <Text style={styles.socialLbl}>PILOTS</Text>
+      </Pressable>
+
+      <Pressable
+        onPress={() => openAccountTab('account')}
+        style={({ pressed }) => [
+          styles.socialCard,
+          styles.socialCardGold,
+          pressed && { opacity: 0.78, transform: [{ scale: 0.97 }] },
+        ]}
+      >
+        <Text style={[styles.socialVal, { color: '#ffd23f' }]} numberOfLines={1}>
+          🪙 {progression.coins}
+        </Text>
+        <View style={styles.xpBarTrack}>
+          <View style={[styles.xpBarFill, { width: `${Math.max(8, xpProgress * 100)}%` }]} />
+        </View>
+        <Text style={styles.socialLbl}>LV {progression.level}</Text>
+      </Pressable>
+    </View>
+  );
 
   const rollCallsign = () => {
     if (sound) playSfx('pickup', 0.5);
@@ -121,23 +208,8 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
               </Pressable>
             </View>
 
-            {/* Compact Tactical Telemetry Strip */}
-            <View style={styles.telemetryStrip}>
-              <View style={styles.telemetryItem}>
-                <Text style={styles.telemetryVal}>9</Text>
-                <Text style={styles.telemetryLbl}>AIRSPACES</Text>
-              </View>
-              <View style={styles.telemetryDiv} />
-              <View style={styles.telemetryItem}>
-                <Text style={styles.telemetryVal}>FFA / TDM / CTF</Text>
-                <Text style={styles.telemetryLbl}>COMBAT MODES</Text>
-              </View>
-              <View style={styles.telemetryDiv} />
-              <View style={styles.telemetryItem}>
-                <Text style={[styles.telemetryVal, { color: '#00f5d4' }]}>ONLINE</Text>
-                <Text style={styles.telemetryLbl}>LAN RADAR</Text>
-              </View>
-            </View>
+            {/* Direct Social & Command Deck */}
+            {renderSocialDeck(true)}
 
             {/* Action Buttons */}
             <View style={styles.actionGroup}>
@@ -258,23 +330,8 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
             </View>
           </View>
 
-          {/* Compact Tactical Telemetry Strip */}
-          <View style={styles.telemetryStrip}>
-            <View style={styles.telemetryItem}>
-              <Text style={styles.telemetryVal}>9 SECTORS</Text>
-              <Text style={styles.telemetryLbl}>AIRSPACE</Text>
-            </View>
-            <View style={styles.telemetryDiv} />
-            <View style={styles.telemetryItem}>
-              <Text style={styles.telemetryVal}>FFA / TDM / CTF</Text>
-              <Text style={styles.telemetryLbl}>MODES</Text>
-            </View>
-            <View style={styles.telemetryDiv} />
-            <View style={styles.telemetryItem}>
-              <Text style={[styles.telemetryVal, { color: '#00f5d4' }]}>HOTSPOT LAN</Text>
-              <Text style={styles.telemetryLbl}>MULTIPLAYER</Text>
-            </View>
-          </View>
+          {/* Direct Social & Command Deck */}
+          {renderSocialDeck(false)}
 
           {/* Central Hangar Stage (Fills available space) */}
           <View style={styles.portraitHangarWrap}>
@@ -415,11 +472,18 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
       <AccountModal
         visible={showAccount}
         defaultCallsign={name}
-        onClose={() => setShowAccount(false)}
+        initialTab={accountTab}
+        onClose={() => {
+          setShowAccount(false);
+          if (account) refreshSocial();
+        }}
         onSessionChange={(next) => {
           setAccount(next);
           refreshProgression().catch(() => {});
-          if (!next) {
+          if (next) {
+            refreshSocial();
+          } else {
+            setSocialStats({ friends: 0, pendingIn: 0, totalPilots: 0 });
             setShowAccount(false);
             onSignedOut?.();
           }
@@ -838,5 +902,75 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '900',
     letterSpacing: 1,
+  },
+  socialDeck: {
+    flexDirection: 'row',
+    gap: 6,
+    marginBottom: 8,
+  },
+  socialCard: {
+    flex: 1,
+    backgroundColor: 'rgba(7, 18, 36, 0.88)',
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingVertical: 7,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  socialCardEmerald: {
+    borderColor: 'rgba(46, 229, 157, 0.4)',
+    backgroundColor: 'rgba(6, 40, 32, 0.65)',
+  },
+  socialCardAlert: {
+    borderColor: 'rgba(255, 210, 63, 0.75)',
+    backgroundColor: 'rgba(66, 44, 12, 0.75)',
+  },
+  socialCardCyan: {
+    borderColor: 'rgba(0, 229, 255, 0.4)',
+    backgroundColor: 'rgba(6, 32, 52, 0.65)',
+  },
+  socialCardViolet: {
+    borderColor: 'rgba(192, 132, 252, 0.4)',
+    backgroundColor: 'rgba(34, 16, 56, 0.65)',
+  },
+  socialCardGold: {
+    borderColor: 'rgba(255, 210, 63, 0.4)',
+    backgroundColor: 'rgba(42, 32, 10, 0.65)',
+  },
+  socialCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  socialVal: {
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  socialLbl: {
+    color: '#94a3b8',
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+    marginTop: 2,
+  },
+  reqDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#ffd23f',
+  },
+  xpBarTrack: {
+    width: '85%',
+    height: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderRadius: 2,
+    overflow: 'hidden',
+    marginTop: 3,
+  },
+  xpBarFill: {
+    height: 3,
+    backgroundColor: '#ffd23f',
   },
 });
