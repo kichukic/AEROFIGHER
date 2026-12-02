@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 
 export const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL ?? 'https://mytvstreamappbackend.onrender.com';
@@ -224,9 +225,10 @@ export async function pushMatchProgress(payload: {
 }): Promise<CloudProfile | null> {
   const cur = await getStoredSession();
   if (!cur) return null;
+  const { deviceName, platform } = getDeviceInfo();
   const res = await apiFetch<{ profile: CloudProfile }>(
     '/aerofighter/progress',
-    { method: 'POST', body: JSON.stringify(payload) },
+    { method: 'POST', body: JSON.stringify({ ...payload, deviceName, platform }) },
     cur.token,
   );
   await saveStoredSession({ ...cur, profile: res.profile });
@@ -296,18 +298,20 @@ export function getDeviceInfo(): { deviceName: string; platform: string } {
     systemName?: string;
     interfaceIdiom?: string;
   };
+  const brand = (Device.brand || c.Brand || c.Manufacturer || '').trim();
+  const model = (Device.modelName || c.Model || '').trim();
+  const friendly = (Device.deviceName || '').trim();
+  const osVer = Device.osVersion || c.Release || '';
+
   if (Platform.OS === 'android') {
-    const brand = (c.Brand || c.Manufacturer || '').trim();
-    const model = (c.Model || '').trim();
-    const osVer = c.Release ? `Android ${c.Release}` : 'Android';
-    const label = [brand.toUpperCase(), model].filter(Boolean).join(' ');
-    return {
-      deviceName: label ? `${label} (${osVer})`.slice(0, 80) : osVer,
-      platform: 'android',
-    };
+    const hw = [brand.toUpperCase(), model].filter(Boolean).join(' ');
+    const base = friendly && friendly !== model ? `${friendly} (${hw || 'Android'})` : hw || friendly || 'Android Device';
+    const full = osVer ? `${base} · Android ${osVer}` : base;
+    return { deviceName: full.slice(0, 80), platform: 'android' };
   }
-  const iosLabel = [c.systemName || 'iOS', c.interfaceIdiom].filter(Boolean).join(' ');
-  return { deviceName: iosLabel.slice(0, 80), platform: Platform.OS };
+
+  const iosHw = [friendly || Device.modelName || c.systemName || 'iOS', osVer ? `iOS ${osVer}` : ''].filter(Boolean).join(' · ');
+  return { deviceName: iosHw.slice(0, 80), platform: Platform.OS };
 }
 
 function localDateKey(): string {
@@ -340,6 +344,7 @@ export async function sendPlaytimeHeartbeat(seconds: number): Promise<void> {
 export async function fetchAdminAnalytics(): Promise<AdminAnalyticsReport> {
   const cur = await getStoredSession();
   if (!cur) throw new Error('Sign in required.');
+  await sendPlaytimeHeartbeat(0).catch(() => {});
   return apiFetch<AdminAnalyticsReport>('/aerofighter/admin/analytics', { method: 'GET' }, cur.token);
 }
 

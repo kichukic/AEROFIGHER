@@ -61,6 +61,7 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
         refreshCloudProfile()
           .then((fresh) => {
             if (fresh) setAccount(fresh);
+            sendPlaytimeHeartbeat(0).catch(() => {});
           })
           .catch(() => {});
       }
