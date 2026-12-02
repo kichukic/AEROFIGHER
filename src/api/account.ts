@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
 
 export const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL ?? 'https://mytvstreamappbackend.onrender.com';
 const TOKEN_KEY = 'aerofighter.auth.token.v1';
@@ -22,7 +23,34 @@ export interface AccountSession {
   token: string;
   phone: string;
   name: string;
+  isAdmin?: boolean;
   profile: CloudProfile;
+}
+
+export interface AdminUserAnalytics {
+  userId: string;
+  callsign: string;
+  level: number;
+  xp: number;
+  kills: number;
+  wins: number;
+  matches: number;
+  coins: number;
+  deviceName: string;
+  platform: string;
+  totalPlayTimeSeconds: number;
+  todayPlayTimeSeconds: number;
+  dailyBreakdown: { date: string; seconds: number }[];
+  lastPlayedAt: string;
+}
+
+export interface AdminAnalyticsReport {
+  today: string;
+  totalPilots: number;
+  activeTodayCount: number;
+  totalPlayTimeSeconds: number;
+  todayPlayTimeSeconds: number;
+  users: AdminUserAnalytics[];
 }
 
 export interface LeaderboardPilot {
@@ -96,7 +124,7 @@ export type OtpAuthResult =
 
 export async function verifyPhoneOtp(accessToken: string): Promise<OtpAuthResult> {
   const res = await apiFetch<
-    | { isNew: false; token: string; user: { phone?: string | null; name: string } }
+    | { isNew: false; token: string; user: { phone?: string | null; name: string; isAdmin?: boolean } }
     | { isNew: true; ticket: string; suggestedName?: string }
   >('/auth/phone', {
     method: 'POST',
@@ -107,7 +135,7 @@ export async function verifyPhoneOtp(accessToken: string): Promise<OtpAuthResult
     return { status: 'need_signup', ticket: res.ticket, suggestedName: res.suggestedName };
   }
 
-  const profRes = await apiFetch<{ user: { phone?: string | null; name: string }; profile: CloudProfile }>(
+  const profRes = await apiFetch<{ user: { phone?: string | null; name: string; isAdmin?: boolean }; profile: CloudProfile }>(
     '/aerofighter/profile',
     { method: 'GET' },
     res.token,
@@ -116,6 +144,7 @@ export async function verifyPhoneOtp(accessToken: string): Promise<OtpAuthResult
     token: res.token,
     phone: profRes.user.phone ?? res.user.phone ?? '',
     name: profRes.user.name,
+    isAdmin: !!(profRes.user.isAdmin ?? res.user.isAdmin),
     profile: profRes.profile,
   };
   await saveStoredSession(session);
@@ -123,11 +152,11 @@ export async function verifyPhoneOtp(accessToken: string): Promise<OtpAuthResult
 }
 
 export async function completePhoneSignup(ticket: string, callsign: string): Promise<AccountSession> {
-  const res = await apiFetch<{ token: string; user: { phone?: string | null; name: string } }>('/auth/signup', {
+  const res = await apiFetch<{ token: string; user: { phone?: string | null; name: string; isAdmin?: boolean } }>('/auth/signup', {
     method: 'POST',
     body: JSON.stringify({ ticket, name: callsign.trim() || 'Pilot' }),
   });
-  const profRes = await apiFetch<{ user: { phone?: string | null; name: string }; profile: CloudProfile }>(
+  const profRes = await apiFetch<{ user: { phone?: string | null; name: string; isAdmin?: boolean }; profile: CloudProfile }>(
     '/aerofighter/profile',
     { method: 'GET' },
     res.token,
@@ -136,6 +165,7 @@ export async function completePhoneSignup(ticket: string, callsign: string): Pro
     token: res.token,
     phone: profRes.user.phone ?? res.user.phone ?? '',
     name: profRes.user.name,
+    isAdmin: !!(profRes.user.isAdmin ?? res.user.isAdmin),
     profile: profRes.profile,
   };
   await saveStoredSession(session);
@@ -145,7 +175,7 @@ export async function completePhoneSignup(ticket: string, callsign: string): Pro
 export async function loginWithPhone(phone: string, callsign?: string): Promise<AccountSession> {
   const res = await apiFetch<{
     token: string;
-    user: { phone?: string | null; name: string };
+    user: { phone?: string | null; name: string; isAdmin?: boolean };
     profile: CloudProfile;
   }>('/aerofighter/auth', {
     method: 'POST',
@@ -156,6 +186,7 @@ export async function loginWithPhone(phone: string, callsign?: string): Promise<
     token: res.token,
     phone: res.user.phone ?? phone.replace(/\D/g, ''),
     name: res.user.name,
+    isAdmin: !!res.user.isAdmin,
     profile: res.profile,
   };
   await saveStoredSession(session);
@@ -165,7 +196,7 @@ export async function loginWithPhone(phone: string, callsign?: string): Promise<
 export async function refreshCloudProfile(): Promise<AccountSession | null> {
   const cur = await getStoredSession();
   if (!cur) return null;
-  const res = await apiFetch<{ user: { phone?: string | null; name: string }; profile: CloudProfile }>(
+  const res = await apiFetch<{ user: { phone?: string | null; name: string; isAdmin?: boolean }; profile: CloudProfile }>(
     '/aerofighter/profile',
     { method: 'GET' },
     cur.token,
@@ -174,6 +205,7 @@ export async function refreshCloudProfile(): Promise<AccountSession | null> {
     token: cur.token,
     phone: res.user.phone ?? cur.phone,
     name: res.user.name,
+    isAdmin: !!(res.user.isAdmin ?? cur.isAdmin),
     profile: res.profile,
   };
   await saveStoredSession(next);
@@ -253,6 +285,62 @@ export async function removeFriend(targetUserId: string): Promise<{ relation: Fr
     { method: 'DELETE' },
     cur.token,
   );
+}
+
+export function getDeviceInfo(): { deviceName: string; platform: string } {
+  const c = (Platform.constants ?? {}) as {
+    Brand?: string;
+    Manufacturer?: string;
+    Model?: string;
+    Release?: string;
+    systemName?: string;
+    interfaceIdiom?: string;
+  };
+  if (Platform.OS === 'android') {
+    const brand = (c.Brand || c.Manufacturer || '').trim();
+    const model = (c.Model || '').trim();
+    const osVer = c.Release ? `Android ${c.Release}` : 'Android';
+    const label = [brand.toUpperCase(), model].filter(Boolean).join(' ');
+    return {
+      deviceName: label ? `${label} (${osVer})`.slice(0, 80) : osVer,
+      platform: 'android',
+    };
+  }
+  const iosLabel = [c.systemName || 'iOS', c.interfaceIdiom].filter(Boolean).join(' ');
+  return { deviceName: iosLabel.slice(0, 80), platform: Platform.OS };
+}
+
+function localDateKey(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export async function sendPlaytimeHeartbeat(seconds: number): Promise<void> {
+  const cur = await getStoredSession();
+  if (!cur) return;
+  const { deviceName, platform } = getDeviceInfo();
+  await apiFetch(
+    '/aerofighter/analytics/heartbeat',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        seconds: Math.max(0, Math.min(300, Math.round(seconds))),
+        deviceName,
+        platform,
+        dateKey: localDateKey(),
+      }),
+    },
+    cur.token,
+  );
+}
+
+export async function fetchAdminAnalytics(): Promise<AdminAnalyticsReport> {
+  const cur = await getStoredSession();
+  if (!cur) throw new Error('Sign in required.');
+  return apiFetch<AdminAnalyticsReport>('/aerofighter/admin/analytics', { method: 'GET' }, cur.token);
 }
 
 export async function logoutAccount(): Promise<void> {

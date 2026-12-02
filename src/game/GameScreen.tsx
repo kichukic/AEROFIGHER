@@ -14,6 +14,7 @@ import { MAPS } from '../sim/maps';
 import { GameSession } from './session';
 import { SettingsModal } from '../screens/SettingsModal';
 import { startBgm, stopBgm } from './audio';
+import { sendPlaytimeHeartbeat } from '../api/account';
 import { Feedback, FeedbackSettings } from './feedback';
 import { findAutoFireTarget, findLockTarget } from '../sim/world';
 
@@ -99,6 +100,23 @@ export function GameScreen() {
     if (sound) startBgm(0.2);
     else stopBgm();
   }, [session, sound]);
+
+  // Track active gameplay duration (sent every 30s and flushed on match exit).
+  useEffect(() => {
+    if (!session) return;
+    let lastFlushAt = Date.now();
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const sec = Math.round((now - lastFlushAt) / 1000);
+      lastFlushAt = now;
+      if (sec > 0) sendPlaytimeHeartbeat(sec).catch(() => {});
+    }, 30000);
+    return () => {
+      clearInterval(timer);
+      const sec = Math.round((Date.now() - lastFlushAt) / 1000);
+      if (sec > 0) sendPlaytimeHeartbeat(sec).catch(() => {});
+    };
+  }, [session]);
 
   useEffect(() => {
     if (!session) return;

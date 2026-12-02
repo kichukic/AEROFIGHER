@@ -6,7 +6,8 @@ import { HangarShowcase, PLANE_LORE } from './HangarShowcase';
 import { MenuBackdrop } from './MenuBackdrop';
 import { ControlsEditorModal, SettingsModal } from './SettingsModal';
 import { AccountModal, AccountTab } from './AccountModal';
-import { AccountSession, fetchGlobalPeoples, getStoredSession } from '../api/account';
+import { AdminAnalyticsModal } from './AdminAnalyticsModal';
+import { AccountSession, fetchGlobalPeoples, getStoredSession, refreshCloudProfile, sendPlaytimeHeartbeat } from '../api/account';
 import { playSfx } from '../game/audio';
 
 const COOL_CALLSIGNS = [
@@ -33,6 +34,7 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
   const [showSettings, setShowSettings] = useState(false);
   const [showControlsEditor, setShowControlsEditor] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
+  const [showAdminAnalytics, setShowAdminAnalytics] = useState(false);
   const [accountTab, setAccountTab] = useState<AccountTab>('account');
   const [account, setAccount] = useState<AccountSession | null>(null);
   const [socialStats, setSocialStats] = useState({ friends: 0, pendingIn: 0, totalPilots: 0 });
@@ -53,7 +55,15 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
     getStoredSession().then((s) => {
       setAccount(s);
       refreshProgression().catch(() => {});
-      if (s) refreshSocial();
+      if (s) {
+        refreshSocial();
+        sendPlaytimeHeartbeat(0).catch(() => {});
+        refreshCloudProfile()
+          .then((fresh) => {
+            if (fresh) setAccount(fresh);
+          })
+          .catch(() => {});
+      }
     });
   }, []);
 
@@ -166,6 +176,14 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
               </View>
 
               <View style={styles.topPillRow}>
+                {account?.isAdmin ? (
+                  <Pressable
+                    onPress={() => setShowAdminAnalytics(true)}
+                    style={({ pressed }) => [styles.pillBtn, styles.pillBtnAdmin, pressed && { opacity: 0.7 }]}
+                  >
+                    <Text style={styles.pillBtnTextAdmin}>ADMIN</Text>
+                  </Pressable>
+                ) : null}
                 <Pressable
                   onPress={() => setShowAccount(true)}
                   style={({ pressed }) => [styles.pillBtn, account ? styles.pillBtnAccent : styles.pillBtnDim, pressed && { opacity: 0.7 }]}
@@ -284,6 +302,14 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
             </View>
 
             <View style={styles.topPillRow}>
+              {account?.isAdmin ? (
+                <Pressable
+                  onPress={() => setShowAdminAnalytics(true)}
+                  style={({ pressed }) => [styles.pillBtn, styles.pillBtnAdmin, pressed && { opacity: 0.7 }]}
+                >
+                  <Text style={styles.pillBtnTextAdmin}>ADMIN</Text>
+                </Pressable>
+              ) : null}
               <Pressable
                 onPress={() => setShowAccount(true)}
                 style={({ pressed }) => [styles.pillBtn, account ? styles.pillBtnAccent : styles.pillBtnDim, pressed && { opacity: 0.7 }]}
@@ -489,6 +515,11 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
           }
         }}
       />
+
+      <AdminAnalyticsModal
+        visible={showAdminAnalytics}
+        onClose={() => setShowAdminAnalytics(false)}
+      />
     </View>
   );
 }
@@ -601,6 +632,16 @@ const styles = StyleSheet.create({
   pillBtnDim: {
     backgroundColor: 'rgba(255, 255, 255, 0.06)',
     borderColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  pillBtnAdmin: {
+    backgroundColor: 'rgba(244, 63, 94, 0.18)',
+    borderColor: 'rgba(244, 63, 94, 0.65)',
+  },
+  pillBtnTextAdmin: {
+    color: '#fb7185',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.6,
   },
   pillBtnTextCyan: {
     color: '#00e5ff',
