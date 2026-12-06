@@ -1,6 +1,6 @@
 import { matchFont, PaintStyle, Skia, SkCanvas, SkFont, SkPaint, SkPath, StrokeCap } from '@shopify/react-native-skia';
 import { PLANES } from '../sim/planes';
-import { Cloud, GameEvent, isTeamMode, Missile, PickupKind, Plane, PlaneType, World } from '../sim/types';
+import { Cloud, GameEvent, isTeamMode, MapId, Missile, PickupKind, Plane, PlaneType, World } from '../sim/types';
 import { MAPS, MapPalette } from '../sim/maps';
 import { findAutoFireTarget, findLockTarget, FLAG_RADIUS } from '../sim/world';
 import { GameSession } from './session';
@@ -446,53 +446,70 @@ export interface HitMarker {
   shielded: boolean;
 }
 
+export interface GroundWake {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  age: number;
+  life: number;
+  color: string;
+}
+
 export class FxSystem {
   list: Fx[] = [];
   craters: GroundCrater[] = [];
   wakes: CloudWake[] = [];
+  groundWakes: GroundWake[] = [];
   hitArcs: HitArc[] = [];
   hitMarkers: HitMarker[] = [];
   planeMoisture: Record<string, number> = {};
+  private prevFast: Record<string, boolean> = {};
   private smokeTimer = 0;
   private wakeDropTimer = 0;
 
-  private readonly dispOut = { x: 0, y: 0 };
+  private readonly dispOut = { x: 0, y: 0, scale: 1 };
 
-  getCloudDisplacement(wx: number, wy: number, lobeR: number): { x: number; y: number } {
+  getCloudDisplacement(wx: number, wy: number, lobeR: number): { x: number; y: number; scale: number } {
     if (this.wakes.length === 0) {
       this.dispOut.x = 0;
       this.dispOut.y = 0;
+      this.dispOut.scale = 1;
       return this.dispOut;
     }
     let dispX = 0;
     let dispY = 0;
+    let maxSplit = 0;
     for (let i = 0; i < this.wakes.length; i++) {
       const wk = this.wakes[i];
       const dx = wx - wk.x;
       const dy = wy - wk.y;
       const d2 = dx * dx + dy * dy;
-      const maxR = wk.radius + lobeR * 0.6;
+      const maxR = wk.radius + lobeR * 0.75;
       if (d2 < maxR * maxR) {
         const d = Math.sqrt(d2);
         const tLife = 1 - wk.age / wk.life;
         const tDist = 1 - d / maxR;
         const strength = tLife * tDist;
+        if (strength > maxSplit) maxSplit = strength;
 
-        // Aerodynamic forward bulge: cloud shape deforms along flight heading vector
-        const fwdPush = strength * 11.0;
+        // Forward slipstream tug
+        const fwdPush = strength * 14.0;
         dispX += wk.dirX * fwdPush;
         dispY += wk.dirY * fwdPush;
 
-        // Subtle lateral parting along the jet's wings
+        // Dramatic lateral cloud split along perpendicular wing axis
         const lateral = dx * wk.perpX + dy * wk.perpY;
         const sign = lateral >= 0 ? 1 : -1;
-        const latPush = strength * 4.0;
+        const latPush = strength * 62.0;
         dispX += wk.perpX * sign * latPush;
         dispY += wk.perpY * sign * latPush;
       }
     }
-    this.dispOut.x = Math.max(-16, Math.min(16, dispX));
-    this.dispOut.y = Math.max(-16, Math.min(16, dispY));
+    this.dispOut.x = Math.max(-72, Math.min(72, dispX));
+    this.dispOut.y = Math.max(-72, Math.min(72, dispY));
+    this.dispOut.scale = Math.max(0.55, 1 - maxSplit * 0.42);
     return this.dispOut;
   }
 
@@ -712,7 +729,7 @@ export class FxSystem {
     if (this.list.length > 160) this.list.splice(0, this.list.length - 160);
   }
 
-  update(dt: number, planes?: Plane[], clouds?: Cloud[], worldTime = 0, missiles?: Missile[]) {
+  update(dt: number, planes?: Plane[], clouds?: Cloud[], worldTime = 0, missiles?: Missile[], mapId?: MapId) {
     // 0) Update ground craters & directional hit arcs
     for (let i = 0; i < this.craters.length; i++) {
       this.craters[i].age += dt;
@@ -727,12 +744,22 @@ export class FxSystem {
     }
     this.hitMarkers = this.hitMarkers.filter((hm) => hm.age < hm.life);
 
+    // Update ground surface wakes under flying shadows
+    for (let i = 0; i < this.groundWakes.length; i++) {
+      const gw = this.groundWakes[i];
+      gw.age += dt;
+      gw.x += gw.vx * dt;
+      gw.y += gw.vy * dt;
+    }
+    this.groundWakes = this.groundWakes.filter((gw) => gw.age < gw.life);
+    if (this.groundWakes.length > 260) this.groundWakes.splice(0, this.groundWakes.length - 260);
+
     // 1) Update active cloud wakes
     for (let i = 0; i < this.wakes.length; i++) {
       this.wakes[i].age += dt;
     }
     this.wakes = this.wakes.filter((wk) => wk.age < wk.life);
-    if (this.wakes.length > 45) this.wakes.splice(0, this.wakes.length - 45);
+    if (this.wakes.length > 70) this.wakes.splice(0, this.wakes.length - 70);
 
     // 2) Update active particles
     for (const f of this.list) {
@@ -896,7 +923,7 @@ export class FxSystem {
           // Brief condensation on aircraft cutting through cloud (0.45s)
           this.planeMoisture[p.id] = 0.45;
 
-          // Drop subtle wake node
+          // Drop strong cloud-splitting wake node + outward peeling mist wisps
           if (dropWake) {
             const dirX = Math.cos(p.angle);
             const dirY = Math.sin(p.angle);
@@ -909,15 +936,81 @@ export class FxSystem {
               dirY,
               perpX,
               perpY,
-              radius: st.radius * 2.0 + 25,
+              radius: st.radius * 3.4 + 48,
               age: 0,
-              life: 1.8,
+              life: 2.6,
+            });
+            for (const side of [-1, 1]) {
+              this.list.push({
+                x: p.x + perpX * side * (st.radius * 0.8),
+                y: p.y + perpY * side * (st.radius * 0.8),
+                vx: perpX * side * (36 + Math.random() * 24) - dirX * 14,
+                vy: perpY * side * (36 + Math.random() * 24) - dirY * 14,
+                age: 0,
+                life: 0.75 + Math.random() * 0.35,
+                kind: 'cloudMist',
+                radius: 8 + Math.random() * 5,
+              });
+            }
+          }
+        }
+
+        // Sonic boom burst the exact frame a jet transitions into Afterburner / Dash / Boost
+        const isFast = Boolean(p.afterburnerActive) || worldTime < p.dashUntil || worldTime < p.boostUntil || worldTime < (p.overdriveUntil ?? 0);
+        if (isFast && !this.prevFast[p.id]) {
+          this.list.push({ x: p.x, y: p.y, age: 0, life: 0.36, kind: 'shockwave', radius: st.radius * 3.8 });
+          const cosA = Math.cos(p.angle);
+          const sinA = Math.sin(p.angle);
+          const perpX = -sinA;
+          const perpY = cosA;
+          for (const side of [-1, 1]) {
+            this.list.push({
+              x: p.x,
+              y: p.y,
+              vx: perpX * side * 95 - cosA * 35,
+              vy: perpY * side * 95 - sinA * 35,
+              age: 0,
+              life: 0.32,
+              kind: 'cloudMist',
+              radius: 7,
+            });
+          }
+        }
+        this.prevFast[p.id] = isFast;
+
+        // Wing-shadow ground surface wakes (water spray on ocean, sand dust on desert, frost on arctic)
+        if (dropSmoke && (isFast || p.speed > st.minSpeed + (st.maxSpeed - st.minSpeed) * 0.45)) {
+          const cosA = Math.cos(p.angle);
+          const sinA = Math.sin(p.angle);
+          const perpX = -sinA;
+          const perpY = cosA;
+          const shX = p.x + 28;
+          const shY = p.y + 34;
+          const span = st.radius * 0.9;
+          const wakeColor =
+            mapId === 'ocean'
+              ? '#bae6fd'
+              : mapId === 'desert' || mapId === 'canyon'
+                ? '#fde68a'
+                : mapId === 'arctic' || mapId === 'mountain'
+                  ? '#f1f5f9'
+                  : '#cbd5e1';
+          for (const side of [-1, 1]) {
+            this.groundWakes.push({
+              x: shX + perpX * side * span,
+              y: shY + perpY * side * span,
+              vx: perpX * side * (isFast ? 26 : 16) - cosA * 12,
+              vy: perpY * side * (isFast ? 26 : 16) - sinA * 12,
+              radius: isFast ? 5.5 : 3.8,
+              age: 0,
+              life: isFast ? 0.85 : 0.6,
+              color: wakeColor,
             });
           }
         }
 
         // Faint, thin aerodynamic wingtip vortex vapor streamers (clouds OR high-G turns / boost)
-        const highG = Math.abs(p.bank ?? 0) > 0.52 || worldTime < p.dashUntil || worldTime < p.boostUntil;
+        const highG = Math.abs(p.bank ?? 0) > 0.52 || isFast;
         const moist = this.planeMoisture[p.id] ?? 0;
         if (moist > 0 || (highG && dropSmoke)) {
           if (moist > 0) this.planeMoisture[p.id] = moist - dt;
@@ -958,7 +1051,7 @@ export class FxSystem {
         }
       }
     }
-    if (this.list.length > 160) this.list.splice(0, this.list.length - 160);
+    if (this.list.length > 650) this.list.splice(0, this.list.length - 650);
   }
 }
 
@@ -1047,7 +1140,7 @@ function drawCloudGroundShadows(
       const origX = cl.x + lobe.ox;
       const origY = cl.y + lobe.oy;
       const disp = fx.getCloudDisplacement(origX, origY, lobe.r);
-      canvas.drawCircle(sx + lobe.ox + disp.x, sy + lobe.oy + disp.y, lobe.r, pShadow);
+      canvas.drawCircle(sx + lobe.ox + disp.x, sy + lobe.oy + disp.y, lobe.r * disp.scale, pShadow);
     }
   }
 }
@@ -1072,7 +1165,7 @@ function drawVolumetricClouds(
       const origX = cl.x + lobe.ox;
       const origY = cl.y + lobe.oy;
       const disp = fx.getCloudDisplacement(origX, origY, lobe.r);
-      canvas.drawCircle(origX + disp.x, origY + disp.y + lobe.r * 0.12, lobe.r * 1.02, pShade);
+      canvas.drawCircle(origX + disp.x, origY + disp.y + lobe.r * 0.12, lobe.r * 1.02 * disp.scale, pShade);
     }
 
     // 2) Main billowy body layer (luminous soft white cumulus mass)
@@ -1080,7 +1173,7 @@ function drawVolumetricClouds(
       const origX = cl.x + lobe.ox;
       const origY = cl.y + lobe.oy;
       const disp = fx.getCloudDisplacement(origX, origY, lobe.r);
-      canvas.drawCircle(origX + disp.x, origY + disp.y, lobe.r, pBody);
+      canvas.drawCircle(origX + disp.x, origY + disp.y, lobe.r * disp.scale, pBody);
     }
 
     // 3) Sunlit crest mounds (pure bright white sun highlights facing top-left)
@@ -1088,7 +1181,7 @@ function drawVolumetricClouds(
       const origX = cl.x + lobe.ox;
       const origY = cl.y + lobe.oy;
       const disp = fx.getCloudDisplacement(origX, origY, lobe.r);
-      canvas.drawCircle(origX + disp.x, origY + disp.y, lobe.r, pCrest);
+      canvas.drawCircle(origX + disp.x, origY + disp.y, lobe.r * disp.scale, pCrest);
     }
   }
 }
@@ -1244,6 +1337,16 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
 
   // Soft atmospheric cloud shadows projected onto the ground terrain
   drawCloudGroundShadows(canvas, w.clouds, visible, fx, c);
+
+  // Wing-shadow surface wakes directly on ocean/desert/snow beneath flying jets
+  for (const gw of fx.groundWakes) {
+    if (!visible(gw.x, gw.y, 24)) continue;
+    const t = gw.age / gw.life;
+    const wakePaint = fillFor(gw.color);
+    wakePaint.setAlphaf(Math.max(0, (1 - t) * 0.34));
+    canvas.drawCircle(gw.x, gw.y, gw.radius * (1 + t * 2.1), wakePaint);
+    wakePaint.setAlphaf(1);
+  }
 
   canvas.drawRect(Skia.XYWHRect(0, 0, arenaW, arenaH), mp.border);
 
@@ -1691,19 +1794,23 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
         canvas.restore();
       }
 
-      // Supersonic Mach vapor shock cone during dash / boost / overdrive
-      if (w.time < p.dashUntil || w.time < p.boostUntil || w.time < (p.overdriveUntil ?? 0)) {
+      // Supersonic Mach vapor shock cone during afterburner / dash / boost / overdrive
+      if (p.afterburnerActive || w.time < p.dashUntil || w.time < p.boostUntil || w.time < (p.overdriveUntil ?? 0)) {
+        const flutter = 0.28 + Math.sin(time * 28 + p.x) * 0.08;
         canvas.save();
         canvas.translate(pose.x, pose.y);
         canvas.rotate((pose.angle * 180) / Math.PI, 0, 0);
-        canvas.scale(st.radius * ART_SCALE, st.radius * ART_SCALE);
-        c.p.cloudVapor.setAlphaf(0.32);
+        canvas.scale(st.radius * ART_SCALE * 1.15, st.radius * ART_SCALE * 1.15);
+        c.p.cloudVapor.setAlphaf(flutter);
+        canvas.drawPath(c.machCone, c.p.cloudVapor);
+        canvas.scale(0.68, 0.68);
+        c.p.cloudVapor.setAlphaf(flutter * 0.8);
         canvas.drawPath(c.machCone, c.p.cloudVapor);
         canvas.restore();
       }
 
-      // Heat shimmer behind engine during boost/dash
-      if (w.time < p.dashUntil || w.time < p.boostUntil || w.time < (p.overdriveUntil ?? 0)) {
+      // Heat shimmer behind engine during afterburner / boost / dash
+      if (p.afterburnerActive || w.time < p.dashUntil || w.time < p.boostUntil || w.time < (p.overdriveUntil ?? 0)) {
         canvas.save();
         canvas.translate(pose.x, pose.y);
         canvas.rotate((pose.angle * 180) / Math.PI, 0, 0);
