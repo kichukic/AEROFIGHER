@@ -407,31 +407,31 @@ describe('true homing missiles', () => {
   });
 });
 
-describe('afterburner & evasive barrel roll', () => {
-  test('afterburner boosts speed and drains/recharges fuel', () => {
+describe('auto afterburner & auto evasive barrel roll', () => {
+  test('full throttle auto-ignites afterburner and easing back recharges fuel', () => {
     const w = createWorld(configFor('ffa', 'ocean'), two('fighter', 'fighter'));
     park(w);
     const a = w.planes[0];
     expect(a.afterburner).toBe(100);
-    for (let i = 0; i < 30; i++) step(w, { a: go({ throttle: 1, afterburner: true }) });
+    for (let i = 0; i < 30; i++) step(w, { a: go({ throttle: 0.95 }) });
     expect(a.afterburnerActive).toBe(true);
     expect(a.afterburner!).toBeLessThan(85);
     expect(a.speed).toBeGreaterThan(240);
     const drained = a.afterburner!;
-    for (let i = 0; i < 30; i++) step(w, { a: go({ throttle: 0.6, afterburner: false }) });
+    for (let i = 0; i < 30; i++) step(w, { a: go({ throttle: 0.6 }) });
     expect(a.afterburnerActive).toBe(false);
     expect(a.afterburner!).toBeGreaterThan(drained);
   });
 
-  test('barrel roll breaks incoming missile lock and sets dodge cooldown', () => {
+  test('taking gunfire automatically triggers evasive barrel roll and breaks missile lock', () => {
     const w = createWorld(configFor('ffa', 'ocean'), two('fighter', 'fighter'));
     park(w);
-    step(w, { b: go({ aim: Math.PI, missile: true }) });
-    expect(w.missiles[0].target).toBe('a');
-    step(w, { a: go({ roll: true }) });
+    w.planes[1].x = 1220;
+    w.missiles.push({ id: 777, owner: 'b', team: 1, x: 1700, y: 1000, angle: Math.PI, speed: 300, target: 'a', life: 4 });
+    // b shoots a -> taking fire triggers auto barrel roll and breaks incoming missile lock
+    for (let i = 0; i < 10; i++) step(w, { b: go({ aim: Math.PI, fire: true }) });
+    expect((w.planes[0].rollCd ?? 0)).toBeGreaterThan(0);
     expect(w.missiles[0].target).toBeNull();
-    expect((w.planes[0].rollUntil ?? 0)).toBeGreaterThan(w.time);
-    expect((w.planes[0].rollCd ?? 0)).toBeGreaterThan(2.5);
   });
 });
 

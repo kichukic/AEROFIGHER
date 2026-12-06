@@ -49,7 +49,7 @@ export const AFTERBURNER_MULT = 1.28;
 export const AFTERBURNER_DRAIN = 28; // fuel/s while burning (~3.5s)
 export const AFTERBURNER_REGEN = 16; // fuel/s while idle (~6.2s)
 export const ROLL_DURATION = 0.38;
-export const ROLL_COOLDOWN = 3.0;
+export const ROLL_COOLDOWN = 4.0;
 export const DASH_TIME = 1.2;
 export const DASH_MULT = 1.75;
 export const FLARE_TIME = 1.5;
@@ -263,12 +263,35 @@ function spawnPlane(w: World, p: Plane): void {
   p.rollDir = 1;
 }
 
+function triggerBarrelRoll(w: World, p: Plane): void {
+  const dir = (p.bank ?? 0) >= 0 ? 1 : -1;
+  p.rollUntil = w.time + ROLL_DURATION;
+  p.rollCd = ROLL_COOLDOWN;
+  p.rollDir = dir;
+  p.vx = (p.vx ?? Math.cos(p.angle) * p.speed) + -Math.sin(p.angle) * dir * 135;
+  p.vy = (p.vy ?? Math.sin(p.angle) * p.speed) + Math.cos(p.angle) * dir * 135;
+  for (const m of w.missiles) {
+    if (m.target === p.id) {
+      m.target = null;
+      m.lostLock = true;
+      m.lostLockUntil = w.time + 0.7;
+    }
+  }
+  w.events.push({ t: 'special', id: p.id, kind: 'dash', x: p.x, y: p.y });
+}
+
 function damage(w: World, victim: Plane, amount: number, killerId: string | null, weapon: Weapon): void {
   if (!victim.alive) return;
   if (weapon !== 'zone' && (w.time < victim.shieldUntil || w.time < victim.spawnProtectUntil)) return;
   victim.hp -= amount;
   victim.hitFlashUntil = w.time + 0.12;
-  if (victim.hp > 0) return;
+  if (victim.hp > 0) {
+    // Auto evasive barrel roll when taking enemy weapon fire (breaks locks & dodges follow-up burst)
+    if ((weapon === 'gun' || weapon === 'missile' || weapon === 'flak') && (victim.rollCd ?? 0) <= 0 && w.time >= (victim.stunUntil ?? 0)) {
+      triggerBarrelRoll(w, victim);
+    }
+    return;
+  }
   victim.hp = 0;
   victim.alive = false;
   victim.deaths++;
@@ -493,10 +516,10 @@ function stepPlane(w: World, p: Plane, input: Input, dt: number): void {
     return;
   }
 
-  // Rechargeable Afterburner fuel management
+  // Rechargeable Automatic Afterburner (ignites at high throttle >= 0.90 or explicit flag)
   const fuel = p.afterburner ?? 100;
   const canStunFly = w.time >= (p.stunUntil ?? 0);
-  const wantsAb = Boolean(input.afterburner) && canStunFly && (p.afterburnerActive ? fuel > 0 : fuel >= 12);
+  const wantsAb = (Boolean(input.afterburner) || input.throttle >= 0.9) && canStunFly && (p.afterburnerActive ? fuel > 0 : fuel >= 12);
   p.afterburnerActive = wantsAb;
   if (wantsAb) {
     p.afterburner = Math.max(0, fuel - AFTERBURNER_DRAIN * dt);
@@ -505,23 +528,11 @@ function stepPlane(w: World, p: Plane, input: Input, dt: number): void {
     p.afterburner = Math.min(100, fuel + AFTERBURNER_REGEN * dt);
   }
 
-  // Evasive Barrel Roll: lateral break + breaks missile locks + brief gunfire dodge window
+  // Evasive Barrel Roll cooldown & auto-evade on imminent enemy missile proximity
   p.rollCd = Math.max(0, (p.rollCd ?? 0) - dt);
-  if (input.roll && p.rollCd <= 0 && canStunFly) {
-    const dir = (p.bank ?? 0) >= 0 ? 1 : -1;
-    p.rollUntil = w.time + ROLL_DURATION;
-    p.rollCd = ROLL_COOLDOWN;
-    p.rollDir = dir;
-    p.vx = (p.vx ?? Math.cos(p.angle) * p.speed) + -Math.sin(p.angle) * dir * 135;
-    p.vy = (p.vy ?? Math.sin(p.angle) * p.speed) + Math.cos(p.angle) * dir * 135;
-    for (const m of w.missiles) {
-      if (m.target === p.id) {
-        m.target = null;
-        m.lostLock = true;
-        m.lostLockUntil = w.time + 0.7;
-      }
-    }
-    w.events.push({ t: 'special', id: p.id, kind: 'dash', x: p.x, y: p.y });
+  const closeMissile = p.rollCd <= 0 && w.missiles.some((m) => m.owner !== p.id && (!isTeamMode(w.config.mode) || m.team !== p.team) && dist2(m.x, m.y, p.x, p.y) < 95 * 95);
+  if ((input.roll || closeMissile) && p.rollCd <= 0 && canStunFly) {
+    triggerBarrelRoll(w, p);
   }
 
   movePlane(p, input, dt, speedMult(w, p), w.time);

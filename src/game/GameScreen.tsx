@@ -77,8 +77,6 @@ export function GameScreen() {
   const [ctrlState, setCtrlState] = useState({
     missiles: 0,
     specialCdTenths: 0,
-    afterburner: 100,
-    rollCdTenths: 0,
     hasMissileLock: false,
     lockTenths: 0,
     ended: false,
@@ -308,16 +306,12 @@ export function GameScreen() {
 
         const nextMissiles = me?.missiles ?? 0;
         const nextCdTenths = Math.ceil((me?.specialCd ?? 0) * 10);
-        const nextAb = Math.round(me?.afterburner ?? 100);
-        const nextRollTenths = Math.ceil((me?.rollCd ?? 0) * 10);
         const nextLock = Boolean(me && me.alive && nextMissiles > 0 && lockTargetId !== null);
         const nextLockTenths = Math.round(lockProgress * 10);
         const nextEnded = session.world.ended;
         setCtrlState((prev) =>
           prev.missiles === nextMissiles &&
           prev.specialCdTenths === nextCdTenths &&
-          prev.afterburner === nextAb &&
-          prev.rollCdTenths === nextRollTenths &&
           prev.hasMissileLock === nextLock &&
           prev.lockTenths === nextLockTenths &&
           prev.ended === nextEnded
@@ -325,8 +319,6 @@ export function GameScreen() {
             : {
                 missiles: nextMissiles,
                 specialCdTenths: nextCdTenths,
-                afterburner: nextAb,
-                rollCdTenths: nextRollTenths,
                 hasMissileLock: nextLock,
                 lockTenths: nextLockTenths,
                 ended: nextEnded,
@@ -381,8 +373,6 @@ export function GameScreen() {
           specialLabel={me ? SPECIALS[me.type].label : ''}
           specialCd={ctrlState.specialCdTenths / 10}
           specialMax={me ? SPECIALS[me.type].cooldown : 1}
-          afterburner={ctrlState.afterburner}
-          rollCd={ctrlState.rollCdTenths / 10}
           autoFire={autoFire}
           autoFiring={autoFiring}
           hasMissileLock={ctrlState.hasMissileLock}
