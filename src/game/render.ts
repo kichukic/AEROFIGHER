@@ -942,14 +942,14 @@ export class FxSystem {
             });
             for (const side of [-1, 1]) {
               this.list.push({
-                x: p.x + perpX * side * (st.radius * 0.8),
-                y: p.y + perpY * side * (st.radius * 0.8),
-                vx: perpX * side * (36 + Math.random() * 24) - dirX * 14,
-                vy: perpY * side * (36 + Math.random() * 24) - dirY * 14,
+                x: p.x + perpX * side * (st.radius * 0.9),
+                y: p.y + perpY * side * (st.radius * 0.9),
+                vx: perpX * side * (24 + Math.random() * 14) - dirX * 10,
+                vy: perpY * side * (24 + Math.random() * 14) - dirY * 10,
                 age: 0,
-                life: 0.75 + Math.random() * 0.35,
-                kind: 'cloudMist',
-                radius: 8 + Math.random() * 5,
+                life: 0.28 + Math.random() * 0.14,
+                kind: 'cloudVapor',
+                radius: 2.0 + Math.random() * 1.2,
               });
             }
           }
@@ -958,23 +958,7 @@ export class FxSystem {
         // Sonic boom burst the exact frame a jet transitions into Afterburner / Dash / Boost
         const isFast = Boolean(p.afterburnerActive) || worldTime < p.dashUntil || worldTime < p.boostUntil || worldTime < (p.overdriveUntil ?? 0);
         if (isFast && !this.prevFast[p.id]) {
-          this.list.push({ x: p.x, y: p.y, age: 0, life: 0.36, kind: 'shockwave', radius: st.radius * 3.8 });
-          const cosA = Math.cos(p.angle);
-          const sinA = Math.sin(p.angle);
-          const perpX = -sinA;
-          const perpY = cosA;
-          for (const side of [-1, 1]) {
-            this.list.push({
-              x: p.x,
-              y: p.y,
-              vx: perpX * side * 95 - cosA * 35,
-              vy: perpY * side * 95 - sinA * 35,
-              age: 0,
-              life: 0.32,
-              kind: 'cloudMist',
-              radius: 7,
-            });
-          }
+          this.list.push({ x: p.x, y: p.y, age: 0, life: 0.32, kind: 'shockwave', radius: st.radius * 3.4 });
         }
         this.prevFast[p.id] = isFast;
 
@@ -1009,11 +993,11 @@ export class FxSystem {
           }
         }
 
-        // Faint, thin aerodynamic wingtip vortex vapor streamers (clouds OR high-G turns / boost)
+        // Thin aerodynamic wingtip condensation threads (during high-G turns / boost / cloud pass-through)
         const highG = Math.abs(p.bank ?? 0) > 0.52 || isFast;
         const moist = this.planeMoisture[p.id] ?? 0;
-        if (moist > 0 || (highG && dropSmoke)) {
-          if (moist > 0) this.planeMoisture[p.id] = moist - dt;
+        if (moist > 0) this.planeMoisture[p.id] = Math.max(0, moist - dt);
+        if ((moist > 0 && dropSmoke) || (highG && dropSmoke)) {
           const moistFrac = moist > 0 ? Math.min(1, moist / 0.45) : 0.65;
 
           const span = st.radius * 0.85;
@@ -1030,9 +1014,9 @@ export class FxSystem {
             vx: -cosA * 6,
             vy: -sinA * 6,
             age: 0,
-            life: 0.24 * moistFrac + 0.1,
+            life: 0.22 * moistFrac + 0.08,
             kind: 'cloudVapor',
-            radius: 1.6 + moistFrac * 0.8,
+            radius: 1.4 + moistFrac * 0.6,
           });
 
           // Right wingtip vortex
@@ -1044,9 +1028,9 @@ export class FxSystem {
             vx: -cosA * 6,
             vy: -sinA * 6,
             age: 0,
-            life: 0.24 * moistFrac + 0.1,
+            life: 0.22 * moistFrac + 0.08,
             kind: 'cloudVapor',
-            radius: 1.6 + moistFrac * 0.8,
+            radius: 1.4 + moistFrac * 0.6,
           });
         }
       }
@@ -1741,20 +1725,6 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
         }
         c.p.trail.setAlphaf(0.35);
       }
-      // Smoke trail behind the plane while flying through a cloud
-      if (p.inCloud) {
-        const cosP = Math.cos(pose.angle);
-        const sinP = Math.sin(pose.angle);
-        for (let i = 1; i <= 14; i++) {
-          const dist = 6 + i * 8;
-          const turb = Math.sin(time * 4 + i * 1.3) * (1.2 + i * 0.3);
-          const px = pose.x - cosP * dist - sinP * turb;
-          const py = pose.y - sinP * dist + cosP * turb;
-          c.p.fxSmoke.setAlphaf(Math.max(0, 0.55 - i * 0.035));
-          canvas.drawCircle(px, py, (2.6 + i * 1.1) * (st.radius * ART_SCALE / 12), c.p.fxSmoke);
-        }
-        c.p.trail.setAlphaf(0.35);
-      }
       drawPlane(canvas, p.type, pose.x, pose.y, pose.angle, st.radius * ART_SCALE, planeColor(w, p, s.myId), thr, time, p.bank ?? 0, isHit);
       // Engine exhaust smoke when at high throttle
       if (thr > 0.6) {
@@ -1806,21 +1776,6 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
         canvas.scale(0.68, 0.68);
         c.p.cloudVapor.setAlphaf(flutter * 0.8);
         canvas.drawPath(c.machCone, c.p.cloudVapor);
-        canvas.restore();
-      }
-
-      // Heat shimmer behind engine during afterburner / boost / dash
-      if (p.afterburnerActive || w.time < p.dashUntil || w.time < p.boostUntil || w.time < (p.overdriveUntil ?? 0)) {
-        canvas.save();
-        canvas.translate(pose.x, pose.y);
-        canvas.rotate((pose.angle * 180) / Math.PI, 0, 0);
-        for (let i = 1; i <= 6; i++) {
-          const dist = 12 + i * 7;
-          const turb = Math.sin(time * 12 + i * 1.7) * 1.8;
-          c.p.cloud.setAlphaf(0.18 - i * 0.025);
-          canvas.drawCircle(-dist, turb, (3 + i * 1.2) * (st.radius * ART_SCALE / 12), c.p.cloud);
-        }
-        c.p.cloud.setAlphaf(1);
         canvas.restore();
       }
 
