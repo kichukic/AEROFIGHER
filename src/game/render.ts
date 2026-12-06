@@ -453,6 +453,7 @@ export interface CloudWake {
   radius: number;
   age: number;
   life: number;
+  split?: boolean;
 }
 
 export interface GroundCrater {
@@ -613,19 +614,24 @@ export class FxSystem {
         const tLife = 1 - wk.age / wk.life;
         const tDist = 1 - d / maxR;
         const strength = tLife * tDist;
-        if (strength > maxSplit) maxSplit = strength;
-
-        // Forward slipstream tug
-        const fwdPush = strength * 14.0;
-        dispX += wk.dirX * fwdPush;
-        dispY += wk.dirY * fwdPush;
-
-        // Dramatic lateral cloud split along perpendicular wing axis
         const lateral = dx * wk.perpX + dy * wk.perpY;
         const sign = lateral >= 0 ? 1 : -1;
-        const latPush = strength * 62.0;
-        dispX += wk.perpX * sign * latPush;
-        dispY += wk.perpY * sign * latPush;
+
+        if (wk.split) {
+          if (strength > maxSplit) maxSplit = strength;
+          // Forward slipstream tug & dramatic lateral cloud split (override / boost / dash)
+          const fwdPush = strength * 14.0;
+          const latPush = strength * 62.0;
+          dispX += wk.dirX * fwdPush + wk.perpX * sign * latPush;
+          dispY += wk.dirY * fwdPush + wk.perpY * sign * latPush;
+        } else {
+          // Gentle aerodynamic cloud wobble when passing through normally (no cloud splitting)
+          const wobble = Math.sin(wk.age * 16 + wx * 0.06 + wy * 0.06) * strength * 5.0;
+          const fwdPush = strength * 11.0;
+          const latPush = strength * 5.5 + wobble;
+          dispX += wk.dirX * fwdPush + wk.perpX * sign * latPush;
+          dispY += wk.dirY * fwdPush + wk.perpY * sign * latPush;
+        }
       }
     }
     this.dispOut.x = Math.max(-72, Math.min(72, dispX));
@@ -1284,16 +1290,19 @@ export class FxSystem {
           worldTime < p.boostUntil;
         const isFast = Boolean(p.afterburnerActive) || isOverride;
 
-        if (nearCloud && isOverride) {
-          // Brief condensation on aircraft cutting through cloud (0.45s)
-          this.planeMoisture[p.id] = 0.45;
+        if (nearCloud) {
+          const dirX = Math.cos(p.angle);
+          const dirY = Math.sin(p.angle);
+          const perpX = -dirY;
+          const perpY = dirX;
 
-          // Split clouds only when boosting / using Overdrive or Dash
+          if (isOverride) {
+            // Brief condensation on aircraft cutting through cloud (0.45s)
+            this.planeMoisture[p.id] = 0.45;
+          }
+
+          // Always wobble clouds softly during normal pass-through; split clouds wide open only during override/dash/boost
           if (dropWake) {
-            const dirX = Math.cos(p.angle);
-            const dirY = Math.sin(p.angle);
-            const perpX = -dirY;
-            const perpY = dirX;
             this.wakes.push({
               x: p.x,
               y: p.y,
@@ -1301,21 +1310,24 @@ export class FxSystem {
               dirY,
               perpX,
               perpY,
-              radius: st.radius * 3.4 + 48,
+              radius: isOverride ? st.radius * 3.4 + 48 : st.radius * 2.1 + 22,
               age: 0,
-              life: 2.6,
+              life: isOverride ? 2.6 : 1.05,
+              split: isOverride,
             });
-            for (const side of [-1, 1]) {
-              this.list.push({
-                x: p.x + perpX * side * (st.radius * 0.9),
-                y: p.y + perpY * side * (st.radius * 0.9),
-                vx: perpX * side * (24 + Math.random() * 14) - dirX * 10,
-                vy: perpY * side * (24 + Math.random() * 14) - dirY * 10,
-                age: 0,
-                life: 0.28 + Math.random() * 0.14,
-                kind: 'cloudVapor',
-                radius: 2.0 + Math.random() * 1.2,
-              });
+            if (isOverride) {
+              for (const side of [-1, 1]) {
+                this.list.push({
+                  x: p.x + perpX * side * (st.radius * 0.9),
+                  y: p.y + perpY * side * (st.radius * 0.9),
+                  vx: perpX * side * (24 + Math.random() * 14) - dirX * 10,
+                  vy: perpY * side * (24 + Math.random() * 14) - dirY * 10,
+                  age: 0,
+                  life: 0.28 + Math.random() * 0.14,
+                  kind: 'cloudVapor',
+                  radius: 2.0 + Math.random() * 1.2,
+                });
+              }
             }
           }
         }
