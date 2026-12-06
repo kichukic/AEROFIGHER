@@ -30,9 +30,9 @@ export const RESPAWN_DELAY = 3;
 export const SPAWN_PROTECTION = 2;
 export const ZONE_MARGIN = 350; // how far past the arena edge a plane may stray (hard clamp)
 export const ZONE_DPS = 14; // damage per second while outside the arena
-export const MISSILE_SPEED = 365; // faster than all jets while remaining evadable via sharp banking or flares
-export const MISSILE_TURN = 3.4; // smooth seeker turn rate
-export const MISSILE_LIFE = 4.0;
+export const MISSILE_SPEED = 450; // faster than normal & boosted jets while remaining evadable via hard breaks or flares
+export const MISSILE_TURN = 3.6; // responsive seeker turn rate
+export const MISSILE_LIFE = 3.5;
 export const MISSILE_DAMAGE = 22;
 export const MISSILE_COOLDOWN = 0.5;
 export const MISSILE_LOCK_CONE = Math.PI * 0.70;
@@ -560,7 +560,7 @@ function stepPlane(w: World, p: Plane, input: Input, dt: number): void {
       x: p.x + Math.cos(p.angle) * (stats.radius + 6),
       y: p.y + Math.sin(p.angle) * (stats.radius + 6),
       angle: p.angle,
-      speed: Math.max(MISSILE_SPEED + 45, p.speed + 60),
+      speed: Math.max(MISSILE_SPEED + 60, p.speed + 90),
       target: lockTarget,
       life: MISSILE_LIFE,
     };
