@@ -919,11 +919,18 @@ export class FxSystem {
           }
         }
 
-        if (nearCloud) {
+        const isOverride =
+          worldTime < (p.overdriveUntil ?? 0) ||
+          (p.perk?.kind === 'overdrive' && worldTime < p.perk.until) ||
+          worldTime < p.dashUntil ||
+          worldTime < p.boostUntil;
+        const isFast = Boolean(p.afterburnerActive) || isOverride;
+
+        if (nearCloud && isOverride) {
           // Brief condensation on aircraft cutting through cloud (0.45s)
           this.planeMoisture[p.id] = 0.45;
 
-          // Drop strong cloud-splitting wake node + outward peeling mist wisps
+          // Split clouds only when boosting / using Overdrive or Dash
           if (dropWake) {
             const dirX = Math.cos(p.angle);
             const dirY = Math.sin(p.angle);
@@ -956,7 +963,6 @@ export class FxSystem {
         }
 
         // Sonic boom burst the exact frame a jet transitions into Afterburner / Dash / Boost
-        const isFast = Boolean(p.afterburnerActive) || worldTime < p.dashUntil || worldTime < p.boostUntil || worldTime < (p.overdriveUntil ?? 0);
         if (isFast && !this.prevFast[p.id]) {
           this.list.push({ x: p.x, y: p.y, age: 0, life: 0.32, kind: 'shockwave', radius: st.radius * 3.4 });
         }
