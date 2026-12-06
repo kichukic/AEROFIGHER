@@ -4,7 +4,7 @@ import { Canvas, createPicture, Picture, SkPicture } from '@shopify/react-native
 import { useKeepAwake } from 'expo-keep-awake';
 import { finishMatch, leaveToHome, useApp } from '../store/app';
 import { GameEvent, IDLE_INPUT, Input } from '../sim/types';
-import { SPECIALS } from '../sim/planes';
+import { SPECIALS, PLANES } from '../sim/planes';
 import { Controls } from './Controls';
 import { AccoladeItem, Hud, KillFeedItem } from './Hud';
 import { drawFrame, FxSystem, planeColor } from './render';
@@ -74,7 +74,15 @@ export function GameScreen() {
   const [showSettings, setShowSettings] = useState(false);
   const [autoFire, setAutoFire] = useState(true);
   const [autoFiring, setAutoFiring] = useState(false);
-  const [ctrlState, setCtrlState] = useState({ missiles: 0, specialCdTenths: 0, hasMissileLock: false, ended: false });
+  const [ctrlState, setCtrlState] = useState({
+    missiles: 0,
+    specialCdTenths: 0,
+    afterburner: 100,
+    rollCdTenths: 0,
+    hasMissileLock: false,
+    lockTenths: 0,
+    ended: false,
+  });
   const accoladeRef = useRef<AccoladeItem | null>(null);
   const accoladeTimer = useRef<any>(null);
   const autoFireRef = useRef(true);
@@ -129,7 +137,15 @@ export function GameScreen() {
     const feedback = new Feedback(session, feedbackSettings.current);
     let shake = 0;
     let lastHp = -1;
-    const cam = { x: session.world.config.arenaW / 2, y: session.world.config.arenaH / 2 };
+    let lockTargetId: string | null = null;
+    let lockProgress = 0;
+    const { width: initW, height: initH } = size.current;
+    const cam = {
+      x: session.world.config.arenaW / 2,
+      y: session.world.config.arenaH / 2,
+      zoom: initW < initH ? 0.78 : 0.9,
+      lockProgress: 0,
+    };
     let last = performance.now();
     let raf = 0;
     let hudAcc = 0;
@@ -221,13 +237,36 @@ export function GameScreen() {
       feedback.update(dt, events, inputRef.current, cam);
       fx.update(dt, session.world.planes, session.world.clouds, session.world.time, session.world.missiles);
 
-      // Camera follows our plane smoothly.
+      // Look-Ahead Camera + Dynamic Speed Zoom + Missile Lock Progression
       const me = session.world.planes.find((p) => p.id === session.myId);
+      const { width: vw, height: vh } = size.current;
+      const baseZoom = vw < vh ? 0.78 : 0.9;
       if (me && me.alive) {
         const pose = session.pose(me);
-        const k = 1 - Math.exp(-dt * 8);
-        cam.x += (pose.x - cam.x) * k;
-        cam.y += (pose.y - cam.y) * k;
+        const st = PLANES[me.type];
+        const lookAhead = Math.min(135, me.speed * 0.34);
+        const targetX = Math.max(0, Math.min(session.world.config.arenaW, pose.x + Math.cos(pose.angle) * lookAhead));
+        const targetY = Math.max(0, Math.min(session.world.config.arenaH, pose.y + Math.sin(pose.angle) * lookAhead));
+        const k = 1 - Math.exp(-dt * 7.5);
+        cam.x += (targetX - cam.x) * k;
+        cam.y += (targetY - cam.y) * k;
+
+        const speedFrac = Math.max(0, Math.min(1, (me.speed - st.minSpeed) / Math.max(1, st.maxSpeed * 1.4 - st.minSpeed)));
+        const targetZoom = baseZoom * (1.04 - 0.17 * speedFrac);
+        cam.zoom += (targetZoom - cam.zoom) * (1 - Math.exp(-dt * 4));
+
+        const nextLockId = me.missiles > 0 ? findLockTarget(session.world, me) : null;
+        if (nextLockId && nextLockId === lockTargetId) {
+          lockProgress = Math.min(1, lockProgress + dt / 0.38);
+        } else if (nextLockId) {
+          lockTargetId = nextLockId;
+          lockProgress = 0.18;
+        } else {
+          lockTargetId = null;
+          lockProgress = 0;
+        }
+        cam.lockProgress = lockProgress;
+
         if (lastHp >= 0 && me.hp < lastHp - 0.5) {
           const dmg = lastHp - me.hp;
           const hpShake = dmg >= 20 ? 16 : dmg >= 10 ? 11 : 6;
@@ -237,6 +276,10 @@ export function GameScreen() {
         spectatorTarget.current = null;
       } else {
         lastHp = -1;
+        lockTargetId = null;
+        lockProgress = 0;
+        cam.lockProgress = 0;
+        cam.zoom += (baseZoom - cam.zoom) * (1 - Math.exp(-dt * 4));
         // Spectator: follow an alive plane.
         let target = spectatorTarget.current ? session.world.planes.find((p) => p.id === spectatorTarget.current && p.alive) : null;
         if (!target) {
@@ -251,9 +294,10 @@ export function GameScreen() {
         }
       }
       shake = Math.max(0, shake - dt * 25);
-      const view = shake > 0 ? { x: cam.x + (Math.random() - 0.5) * shake * 2, y: cam.y + (Math.random() - 0.5) * shake * 2 } : cam;
+      const view = shake > 0
+        ? { x: cam.x + (Math.random() - 0.5) * shake * 2, y: cam.y + (Math.random() - 0.5) * shake * 2, zoom: cam.zoom, lockProgress: cam.lockProgress }
+        : cam;
 
-      const { width: vw, height: vh } = size.current;
       canvasRef.current?.setPicture(createPicture((c) => drawFrame(c, session, fx, view, vw, vh, time), { width: vw, height: vh }));
 
       hudAcc += dt;
@@ -264,15 +308,29 @@ export function GameScreen() {
 
         const nextMissiles = me?.missiles ?? 0;
         const nextCdTenths = Math.ceil((me?.specialCd ?? 0) * 10);
-        const nextLock = Boolean(me && me.alive && nextMissiles > 0 && findLockTarget(session.world, me) !== null);
+        const nextAb = Math.round(me?.afterburner ?? 100);
+        const nextRollTenths = Math.ceil((me?.rollCd ?? 0) * 10);
+        const nextLock = Boolean(me && me.alive && nextMissiles > 0 && lockTargetId !== null);
+        const nextLockTenths = Math.round(lockProgress * 10);
         const nextEnded = session.world.ended;
         setCtrlState((prev) =>
           prev.missiles === nextMissiles &&
           prev.specialCdTenths === nextCdTenths &&
+          prev.afterburner === nextAb &&
+          prev.rollCdTenths === nextRollTenths &&
           prev.hasMissileLock === nextLock &&
+          prev.lockTenths === nextLockTenths &&
           prev.ended === nextEnded
             ? prev
-            : { missiles: nextMissiles, specialCdTenths: nextCdTenths, hasMissileLock: nextLock, ended: nextEnded },
+            : {
+                missiles: nextMissiles,
+                specialCdTenths: nextCdTenths,
+                afterburner: nextAb,
+                rollCdTenths: nextRollTenths,
+                hasMissileLock: nextLock,
+                lockTenths: nextLockTenths,
+                ended: nextEnded,
+              },
         );
       }
 
@@ -323,9 +381,12 @@ export function GameScreen() {
           specialLabel={me ? SPECIALS[me.type].label : ''}
           specialCd={ctrlState.specialCdTenths / 10}
           specialMax={me ? SPECIALS[me.type].cooldown : 1}
+          afterburner={ctrlState.afterburner}
+          rollCd={ctrlState.rollCdTenths / 10}
           autoFire={autoFire}
           autoFiring={autoFiring}
           hasMissileLock={ctrlState.hasMissileLock}
+          lockProgress={ctrlState.lockTenths / 10}
           editMode={editControls}
           onDoneEditing={onDoneEditing}
           onToggleAutoFire={onToggleAutoFire}

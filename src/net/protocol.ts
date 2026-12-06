@@ -34,7 +34,7 @@ export type DiscoveryMsg =
 export type ClientMsg =
   | { t: 'hello'; v: number; name: string }
   | { t: 'setup'; team?: number; type?: PlaneType; ready?: boolean }
-  | { t: 'input'; seq: number; a: number | null; th: number; f: 0 | 1; m: 0 | 1; s?: 0 | 1 }
+  | { t: 'input'; seq: number; a: number | null; th: number; f: 0 | 1; m: 0 | 1; s?: 0 | 1; ab?: 0 | 1; rl?: 0 | 1 }
   | { t: 'ping'; ts: number }
   | { t: 'bye' };
 
@@ -65,7 +65,7 @@ export interface Snapshot {
   end?: { w: string | null; wt: number | null };
 }
 
-const F_ALIVE = 1, F_SHIELD = 2, F_BOOST = 4, F_PROTECT = 8, F_OOB = 16, F_DASH = 32, F_FLARE = 64, F_IN_CLOUD = 128;
+const F_ALIVE = 1, F_SHIELD = 2, F_BOOST = 4, F_PROTECT = 8, F_OOB = 16, F_DASH = 32, F_FLARE = 64, F_IN_CLOUD = 128, F_AB = 256, F_ROLL = 512;
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -80,7 +80,8 @@ export function encodeSnapshot(w: World): Snapshot {
       p.id, r1(p.x), r1(p.y), r3(p.angle), r1(p.speed), Math.ceil(p.hp),
       (p.alive ? F_ALIVE : 0) | (t < p.shieldUntil ? F_SHIELD : 0) | (t < p.boostUntil ? F_BOOST : 0) |
         (t < p.spawnProtectUntil ? F_PROTECT : 0) | (p.outOfBoundsTime > 0 ? F_OOB : 0) |
-        (t < p.dashUntil ? F_DASH : 0) | (t < p.flareUntil ? F_FLARE : 0) | (p.inCloud ? F_IN_CLOUD : 0),
+        (t < p.dashUntil ? F_DASH : 0) | (t < p.flareUntil ? F_FLARE : 0) | (p.inCloud ? F_IN_CLOUD : 0) |
+        (p.afterburnerActive ? F_AB : 0) | (t < (p.rollUntil ?? 0) ? F_ROLL : 0),
       p.kills, p.deaths, p.missiles, r1(p.specialCd), p.caps,
     ]),
     B: w.bullets.map((b) => [b.id, r1(b.x), r1(b.y), r1(b.vx), r1(b.vy)]),
@@ -118,6 +119,8 @@ export function applySnapshot(w: World, s: Snapshot): void {
     p.dashUntil = flags & F_DASH ? far : 0;
     p.flareUntil = flags & F_FLARE ? far : 0;
     p.inCloud = (flags & F_IN_CLOUD) !== 0;
+    p.afterburnerActive = (flags & F_AB) !== 0;
+    p.rollUntil = flags & F_ROLL ? far : 0;
     p.kills = sp[7]; p.deaths = sp[8]; p.missiles = sp[9]; p.specialCd = sp[10] ?? 0; p.caps = sp[11] ?? 0;
   }
   // Planes that left the match.
@@ -155,13 +158,19 @@ export function applySnapshot(w: World, s: Snapshot): void {
 }
 
 export function encodeInput(seq: number, i: Input): ClientMsg {
-  return { t: 'input', seq, a: i.aim === null ? null : r3(i.aim), th: r3(i.throttle), f: i.fire ? 1 : 0, m: i.missile ? 1 : 0, s: i.special ? 1 : 0 };
+  const msg: Extract<ClientMsg, { t: 'input' }> = { t: 'input', seq, a: i.aim === null ? null : r3(i.aim), th: r3(i.throttle), f: i.fire ? 1 : 0, m: i.missile ? 1 : 0, s: i.special ? 1 : 0 };
+  if (i.afterburner) msg.ab = 1;
+  if (i.roll) msg.rl = 1;
+  return msg;
 }
 
 export function decodeInput(m: Extract<ClientMsg, { t: 'input' }>): Input {
   const aim = typeof m.a === 'number' && Number.isFinite(m.a) ? m.a : null;
   const th = typeof m.th === 'number' && Number.isFinite(m.th) ? Math.max(0, Math.min(1, m.th)) : 0.5;
-  return { aim, throttle: th, fire: m.f === 1, missile: m.m === 1, special: m.s === 1 };
+  const input: Input = { aim, throttle: th, fire: m.f === 1, missile: m.m === 1, special: m.s === 1 };
+  if (m.ab === 1) input.afterburner = true;
+  if (m.rl === 1) input.roll = true;
+  return input;
 }
 
 /** Splits a TCP byte stream into newline-delimited JSON messages. */

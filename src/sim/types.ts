@@ -12,6 +12,8 @@ export interface Input {
   fire: boolean;
   missile: boolean;
   special: boolean;
+  afterburner?: boolean;
+  roll?: boolean;
 }
 
 export const IDLE_INPUT: Input = { aim: null, throttle: 0.5, fire: false, missile: false, special: false };
@@ -71,6 +73,13 @@ export interface Plane {
   critTurnUntil?: number;
   /** Critical hit: speed impaired until this time. */
   critSpeedUntil?: number;
+  /** Rechargeable afterburner fuel (0..100). */
+  afterburner?: number;
+  afterburnerActive?: boolean;
+  /** Evasive barrel roll state & cooldown. */
+  rollUntil?: number;
+  rollCd?: number;
+  rollDir?: number;
 }
 
 export type AirDropPerk = 'twin_vulcan' | 'energy_shield' | 'cluster_missile' | 'overdrive' | 'emp' | 'cluster_bomb' | 'railgun';
@@ -166,7 +175,7 @@ export type FlagAction = 'take' | 'drop' | 'return' | 'capture';
 export type GameEvent =
   | { t: 'kill'; killer: string | null; victim: string; weapon: Weapon }
   | { t: 'explode'; x: number; y: number; big: boolean; ground?: boolean }
-  | { t: 'hit'; x: number; y: number; dmg?: number; victim?: string; dirX?: number; dirY?: number }
+  | { t: 'hit'; x: number; y: number; dmg?: number; victim?: string; attacker?: string; shielded?: boolean; dirX?: number; dirY?: number }
   | { t: 'pickup'; id: string; kind: PickupKind }
   | { t: 'special'; id: string; kind: SpecialKind; x: number; y: number }
   | { t: 'flag'; team: number; action: FlagAction; by: string | null }

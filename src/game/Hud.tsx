@@ -130,6 +130,9 @@ export function Hud({ session, feed, accolade }: { session: GameSession; feed: K
               <View style={[styles.shieldFill, { width: `${Math.min(100, ((me.shieldUntil - w.time) / 6) * 100)}%` }]} />
             ) : null}
           </View>
+          <View style={styles.abBar}>
+            <View style={[styles.abBarFill, { width: `${Math.max(0, Math.min(100, me.afterburner ?? 100))}%`, backgroundColor: me.afterburnerActive ? '#ff6b1a' : '#ffd23f' }]} />
+          </View>
           <View style={styles.row}>
             <Text style={[styles.tag, { backgroundColor: (me.weaponLevel ?? 1) >= 4 ? '#ff6b1a' : '#ffd23f', color: '#04111d' }]}>
               {(me.weaponLevel ?? 1) >= 4 ? 'WPN MAX' : `WPN LV${me.weaponLevel ?? 1}`}
@@ -141,6 +144,8 @@ export function Hud({ session, feed, accolade }: { session: GameSession; feed: K
                 {me.perk.kind === 'twin_vulcan' ? 'VULCAN' : me.perk.kind === 'cluster_missile' ? 'CLUSTER' : me.perk.kind === 'overdrive' ? 'OVERDRIVE' : 'SHIELD'} {Math.ceil(me.perk.until - w.time)}s
               </Text>
             ) : null}
+            {w.time < (me.rollUntil ?? 0) ? <Text style={[styles.tag, { backgroundColor: '#2ee59d', color: '#04111d' }]}>ROLL</Text> : null}
+            {me.afterburnerActive ? <Text style={[styles.tag, { backgroundColor: '#ff6b1a', color: '#04111d' }]}>AB</Text> : null}
             <Text style={styles.statusSmall}>K {me.kills}  D {me.deaths}</Text>
           </View>
         </View>
@@ -224,6 +229,8 @@ const styles = StyleSheet.create({
   statusSmall: { color: 'white', fontWeight: '700', fontSize: 11, marginTop: 3, ...shadow },
   hpBar: { height: 10, borderRadius: 5, backgroundColor: 'rgba(5, 12, 24, 0.75)', borderWidth: 1, borderColor: 'rgba(0, 229, 255, 0.35)', marginTop: 3, overflow: 'hidden', position: 'relative' },
   hpFill: { height: 10 },
+  abBar: { height: 4, borderRadius: 2, backgroundColor: 'rgba(5, 12, 24, 0.75)', marginTop: 2, overflow: 'hidden' },
+  abBarFill: { height: 4 },
   shieldFill: { position: 'absolute', top: 0, left: 0, height: 10, backgroundColor: 'rgba(0, 229, 255, 0.55)', borderBottomWidth: 2, borderBottomColor: '#ffffff' },
   comboBadge: { backgroundColor: 'rgba(255, 183, 3, 0.25)', borderColor: '#ffb703', borderWidth: 1, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 4 },
   comboText: { color: '#ffb703', fontWeight: '900', fontSize: 10, letterSpacing: 0.8 },

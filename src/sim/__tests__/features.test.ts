@@ -407,6 +407,34 @@ describe('true homing missiles', () => {
   });
 });
 
+describe('afterburner & evasive barrel roll', () => {
+  test('afterburner boosts speed and drains/recharges fuel', () => {
+    const w = createWorld(configFor('ffa', 'ocean'), two('fighter', 'fighter'));
+    park(w);
+    const a = w.planes[0];
+    expect(a.afterburner).toBe(100);
+    for (let i = 0; i < 30; i++) step(w, { a: go({ throttle: 1, afterburner: true }) });
+    expect(a.afterburnerActive).toBe(true);
+    expect(a.afterburner!).toBeLessThan(85);
+    expect(a.speed).toBeGreaterThan(240);
+    const drained = a.afterburner!;
+    for (let i = 0; i < 30; i++) step(w, { a: go({ throttle: 0.6, afterburner: false }) });
+    expect(a.afterburnerActive).toBe(false);
+    expect(a.afterburner!).toBeGreaterThan(drained);
+  });
+
+  test('barrel roll breaks incoming missile lock and sets dodge cooldown', () => {
+    const w = createWorld(configFor('ffa', 'ocean'), two('fighter', 'fighter'));
+    park(w);
+    step(w, { b: go({ aim: Math.PI, missile: true }) });
+    expect(w.missiles[0].target).toBe('a');
+    step(w, { a: go({ roll: true }) });
+    expect(w.missiles[0].target).toBeNull();
+    expect((w.planes[0].rollUntil ?? 0)).toBeGreaterThan(w.time);
+    expect((w.planes[0].rollCd ?? 0)).toBeGreaterThan(2.5);
+  });
+});
+
 describe('weapon upgrades', () => {
   test('weapon pickup levels up cannons 1..4 and fires multi-barrel streams', () => {
     const w = createWorld(configFor('ffa', 'ocean'), two('fighter', 'fighter'));

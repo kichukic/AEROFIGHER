@@ -45,6 +45,11 @@ export const CRATE_INTERVAL = 25;
 export const SHIELD_TIME = 6;
 export const BOOST_TIME = 5;
 export const BOOST_MULT = 1.35;
+export const AFTERBURNER_MULT = 1.28;
+export const AFTERBURNER_DRAIN = 28; // fuel/s while burning (~3.5s)
+export const AFTERBURNER_REGEN = 16; // fuel/s while idle (~6.2s)
+export const ROLL_DURATION = 0.38;
+export const ROLL_COOLDOWN = 3.0;
 export const DASH_TIME = 1.2;
 export const DASH_MULT = 1.75;
 export const FLARE_TIME = 1.5;
@@ -90,6 +95,7 @@ function newPlane(w: World, s: PlayerSlot): Plane {
     fireCd: 0, missileCd: 0, missiles: stats.missiles, specialCd: 0, shieldUntil: 0, boostUntil: 0,
     dashUntil: 0, flareUntil: 0, spawnProtectUntil: 0, outOfBoundsTime: 0, inCloud: false, heat: 0, stunUntil: 0, railgunUntil: 0,
     kills: 0, deaths: 0, caps: 0, streak: 0, lastKillTime: 0, multiKills: 0, weaponLevel: 1, flares: (s.type === 'fighter' || s.type === 'stealth') ? 2 : 0,
+    afterburner: 100, afterburnerActive: false, rollUntil: 0, rollCd: 0, rollDir: 1,
   };
 }
 
@@ -250,6 +256,11 @@ function spawnPlane(w: World, p: Plane): void {
   p.critSpeedUntil = 0;
   p.stunUntil = 0;
   p.railgunUntil = 0;
+  p.afterburner = 100;
+  p.afterburnerActive = false;
+  p.rollUntil = 0;
+  p.rollCd = 0;
+  p.rollDir = 1;
 }
 
 function damage(w: World, victim: Plane, amount: number, killerId: string | null, weapon: Weapon): void {
@@ -333,6 +344,7 @@ function damage(w: World, victim: Plane, amount: number, killerId: string | null
 /** Speed multiplier from boost / dash / flag carrying / bird-strike slowdown. */
 export function speedMult(w: World, p: Plane): number {
   let m = 1;
+  if (p.afterburnerActive) m *= AFTERBURNER_MULT;
   if (w.time < p.boostUntil) m *= BOOST_MULT;
   if (w.time < p.dashUntil) m *= DASH_MULT;
   if ((p.perk?.kind === 'overdrive' && w.time < p.perk.until) || w.time < (p.overdriveUntil ?? 0)) m *= 1.35;
@@ -358,25 +370,38 @@ export function movePlane(p: Plane, input: Input, dt: number, mult: number, now:
     const steerFrac = Math.min(1, absDiff / 1.2); // 0..1 based on how far the target is
     let turnMult = 1;
     if (now > 0 && now < (p.critTurnUntil ?? 0)) turnMult = 0.45;
-    const smoothedRate = stats.turnRate * (0.3 + 0.7 * steerFrac) * turnMult; // min 30% turn rate for responsiveness
+    // Corner-speed aerodynamics: optimal corner speed gives 100% turn authority; full afterburner widens turn arc
+    const speedSpan = Math.max(1, stats.maxSpeed - stats.minSpeed);
+    const speedRatio = clamp((p.speed - stats.minSpeed) / speedSpan, 0, 1.4);
+    const cornerMult = clamp(1.0 - 0.25 * Math.max(0, speedRatio - 0.55), 0.78, 1.0);
+    const smoothedRate = stats.turnRate * (0.3 + 0.7 * steerFrac) * turnMult * cornerMult; // min 30% turn rate for responsiveness
 
     const targetAngle = turnTowards(p.angle, input.aim, smoothedRate * dt);
     const angleMoved = angleDiff(p.angle, targetAngle);
     const targetBank = clamp(angleMoved / (stats.turnRate * dt || 1e-4), -1, 1);
-    // Slower bank transition for smoother visual roll (dt * 8 instead of dt * 14)
-    p.bank = (p.bank ?? 0) + (targetBank - (p.bank ?? 0)) * Math.min(1, dt * 8);
+    if (now > 0 && now < (p.rollUntil ?? 0)) {
+      // Visual 360-deg snap roll during evasive barrel roll
+      const rem = ((p.rollUntil ?? 0) - now) / ROLL_DURATION;
+      p.bank = (p.rollDir ?? 1) * Math.sin(rem * Math.PI * 2);
+    } else {
+      // Slower bank transition for smoother visual roll
+      p.bank = (p.bank ?? 0) + (targetBank - (p.bank ?? 0)) * Math.min(1, dt * 8);
+    }
     p.angle = targetAngle;
+  } else if (now > 0 && now < (p.rollUntil ?? 0)) {
+    const rem = ((p.rollUntil ?? 0) - now) / ROLL_DURATION;
+    p.bank = (p.rollDir ?? 1) * Math.sin(rem * Math.PI * 2);
   } else {
     // Smoother bank recovery when stick is released
     p.bank = (p.bank ?? 0) * Math.max(0, 1 - dt * 4);
   }
   const minS = stats.minSpeed * Math.min(1, mult);
   const maxS = stats.maxSpeed * mult;
-  // While dashing (mult >= DASH_MULT) we fly flat out regardless of throttle.
-  const th = mult >= DASH_MULT * 0.95 ? 1 : clamp(input.throttle, 0, 1);
+  // While dashing or afterburning we push throttle to max
+  const th = p.afterburnerActive || mult >= DASH_MULT * 0.95 ? 1 : clamp(input.throttle, 0, 1);
   const target = minS + th * (maxS - minS);
   const ds = target - p.speed;
-  const step = stats.accel * dt * (mult > BOOST_MULT ? 3 : 1);
+  const step = stats.accel * dt * (mult > BOOST_MULT || p.afterburnerActive ? 2.4 : 1);
   p.speed += Math.abs(ds) < step ? ds : Math.sign(ds) * step;
 
   // Aerodynamic momentum & drift:
@@ -467,6 +492,38 @@ function stepPlane(w: World, p: Plane, input: Input, dt: number): void {
     if (!w.ended && w.time >= p.respawnAt) spawnPlane(w, p);
     return;
   }
+
+  // Rechargeable Afterburner fuel management
+  const fuel = p.afterburner ?? 100;
+  const canStunFly = w.time >= (p.stunUntil ?? 0);
+  const wantsAb = Boolean(input.afterburner) && canStunFly && (p.afterburnerActive ? fuel > 0 : fuel >= 12);
+  p.afterburnerActive = wantsAb;
+  if (wantsAb) {
+    p.afterburner = Math.max(0, fuel - AFTERBURNER_DRAIN * dt);
+    if (p.afterburner <= 0) p.afterburnerActive = false;
+  } else {
+    p.afterburner = Math.min(100, fuel + AFTERBURNER_REGEN * dt);
+  }
+
+  // Evasive Barrel Roll: lateral break + breaks missile locks + brief gunfire dodge window
+  p.rollCd = Math.max(0, (p.rollCd ?? 0) - dt);
+  if (input.roll && p.rollCd <= 0 && canStunFly) {
+    const dir = (p.bank ?? 0) >= 0 ? 1 : -1;
+    p.rollUntil = w.time + ROLL_DURATION;
+    p.rollCd = ROLL_COOLDOWN;
+    p.rollDir = dir;
+    p.vx = (p.vx ?? Math.cos(p.angle) * p.speed) + -Math.sin(p.angle) * dir * 135;
+    p.vy = (p.vy ?? Math.sin(p.angle) * p.speed) + Math.cos(p.angle) * dir * 135;
+    for (const m of w.missiles) {
+      if (m.target === p.id) {
+        m.target = null;
+        m.lostLock = true;
+        m.lostLockUntil = w.time + 0.7;
+      }
+    }
+    w.events.push({ t: 'special', id: p.id, kind: 'dash', x: p.x, y: p.y });
+  }
+
   movePlane(p, input, dt, speedMult(w, p), w.time);
   if (collideObstacles(p, w.obstacles)) {
     damage(w, p, CRASH_DAMAGE, null, 'crash');
@@ -774,9 +831,11 @@ function stepProjectiles(w: World, dt: number): void {
     let hit = false;
     for (const p of planes) {
       if (!p.alive || !isEnemy(w, b.owner, b.team, p)) continue;
+      if (w.time < (p.rollUntil ?? 0) - 0.08) continue; // barrel roll evades gunfire cleanly
       if (b.hitIds && b.hitIds.includes(p.id as any)) continue;
       const r = PLANES[p.type].radius;
       if (dist2(b.x, b.y, p.x, p.y) <= r * r) {
+        const isShielded = w.time < p.shieldUntil || w.time < p.spawnProtectUntil;
         damage(w, p, b.dmg, b.owner, b.flak ? 'flak' : 'gun');
         // Critical hit chance: impair turning or speed briefly
         if (rnd(w) < 0.22) {
@@ -787,7 +846,7 @@ function stepProjectiles(w: World, dt: number): void {
         const bSpd = Math.hypot(b.vx, b.vy) || 1;
         p.vx = (p.vx ?? 0) + (b.vx / bSpd) * 16;
         p.vy = (p.vy ?? 0) + (b.vy / bSpd) * 16;
-        w.events.push({ t: 'hit', x: b.x, y: b.y, dmg: b.dmg, victim: p.id, dirX: b.vx / bSpd, dirY: b.vy / bSpd });
+        w.events.push({ t: 'hit', x: b.x, y: b.y, dmg: b.dmg, victim: p.id, attacker: b.owner, shielded: isShielded, dirX: b.vx / bSpd, dirY: b.vy / bSpd });
         (b.hitIds ??= []).push(p.id as any);
         const ownerPlane = planes.find((pp) => pp.id === b.owner);
         const railgun = !!ownerPlane && w.time < (ownerPlane.railgunUntil ?? 0);
@@ -900,6 +959,7 @@ function stepProjectiles(w: World, dt: number): void {
       const r = PLANES[p.type].radius + 6;
       if (dist2(m.x, m.y, p.x, p.y) <= r * r) {
         const dmg = MISSILE_DAMAGE;
+        const isShielded = w.time < p.shieldUntil || w.time < p.spawnProtectUntil;
         damage(w, p, dmg, m.owner, 'missile');
         // Critical hit: missile impact impairs speed
         p.critSpeedUntil = w.time + 3.0;
@@ -911,7 +971,7 @@ function stepProjectiles(w: World, dt: number): void {
         // Explosive blast jolt rocks the aircraft wings
         const joltDir = Math.sin(m.angle - p.angle) >= 0 ? 0.75 : -0.75;
         p.bank = clamp((p.bank ?? 0) + joltDir, -1, 1);
-        w.events.push({ t: 'hit', x: m.x, y: m.y, dmg, victim: p.id, dirX: Math.cos(m.angle), dirY: Math.sin(m.angle) });
+        w.events.push({ t: 'hit', x: m.x, y: m.y, dmg, victim: p.id, attacker: m.owner, shielded: isShielded, dirX: Math.cos(m.angle), dirY: Math.sin(m.angle) });
         w.events.push({ t: 'explode', x: m.x, y: m.y, big: false });
         hit = true;
         break;

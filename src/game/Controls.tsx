@@ -9,6 +9,8 @@ const FIRE = { r: 46, side: 24, bottom: 48 };
 const MISSILE = { r: 34 };
 const SPECIAL_R = 34;
 const AUTO_R = 26;
+const AB_R = 25;
+const ROLL_R = 25;
 
 interface Props {
   width: number;
@@ -18,10 +20,13 @@ interface Props {
   specialLabel: string;
   specialCd: number; // seconds until ready
   specialMax: number;
+  afterburner?: number; // 0..100 fuel
+  rollCd?: number; // seconds until ready
   autoFire?: boolean;
   autoFiring?: boolean;
   onToggleAutoFire?: () => void;
   hasMissileLock?: boolean;
+  lockProgress?: number; // 0..1
   editMode?: boolean;
   onDoneEditing?: () => void;
 }
@@ -49,10 +54,13 @@ export function Controls({
   specialLabel,
   specialCd,
   specialMax,
+  afterburner = 100,
+  rollCd = 0,
   autoFire = true,
   autoFiring = false,
   onToggleAutoFire,
   hasMissileLock = false,
+  lockProgress = 0,
   editMode = false,
   onDoneEditing,
 }: Props) {
@@ -96,8 +104,10 @@ export function Controls({
     fireIds: new Set<string>(),
     missileIds: new Set<string>(),
     specialIds: new Set<string>(),
+    abIds: new Set<string>(),
+    rollIds: new Set<string>(),
     autoToggledIds: new Set<string>(),
-    input: { aim: null, throttle: 0.65, fire: false, missile: false, special: false } as Input,
+    input: { aim: null, throttle: 0.65, fire: false, missile: false, special: false, afterburner: false, roll: false } as Input,
   });
 
   const bxSv = useSharedValue(defaultBase.x);
@@ -111,11 +121,15 @@ export function Controls({
     fire: boolean;
     missile: boolean;
     special: boolean;
+    ab: boolean;
+    roll: boolean;
   }>({
     active: false,
     fire: false,
     missile: false,
     special: false,
+    ab: false,
+    roll: false,
   });
 
   const redraw = () => {
@@ -130,10 +144,12 @@ export function Controls({
     const fire = s.fireIds.size > 0;
     const missile = s.missileIds.size > 0;
     const special = s.specialIds.size > 0;
+    const ab = s.abIds.size > 0;
+    const roll = s.rollIds.size > 0;
     setView((prev) =>
-      prev.active === isActive && prev.fire === fire && prev.missile === missile && prev.special === special
+      prev.active === isActive && prev.fire === fire && prev.missile === missile && prev.special === special && prev.ab === ab && prev.roll === roll
         ? prev
-        : { active: isActive, fire, missile, special },
+        : { active: isActive, fire, missile, special, ab, roll },
     );
   };
 
@@ -169,6 +185,8 @@ export function Controls({
   const misC = resolve('missile', isLandscape ? defFire.x - 108 : defFire.x + 108, isLandscape ? defFire.y + 12 : defFire.y + 14);
   const spC = resolve('special', isLandscape ? defFire.x - 8 : defFire.x + 6, isLandscape ? defFire.y - 104 : defFire.y - 108);
   const autoC = resolve('auto', isLandscape ? defFire.x - 94 : defFire.x + 94, isLandscape ? defFire.y - 68 : defFire.y - 72);
+  const abC = isLandscape ? { x: defFire.x - 176, y: defFire.y + 8 } : { x: defFire.x + 12, y: defFire.y - 178 };
+  const rollC = isLandscape ? { x: defFire.x - 160, y: defFire.y - 68 } : { x: defFire.x + 84, y: defFire.y - 150 };
   const inCircle = (x: number, y: number, c: { x: number; y: number }, r: number) => (x - c.x) ** 2 + (y - c.y) ** 2 <= (r + 18) ** 2;
   const dragRef = useRef<{ id: ControlId; touchId: string; offX: number; offY: number } | null>(null);
 
@@ -185,10 +203,12 @@ export function Controls({
         const curvedMag = Math.pow(norm, 1.2);
         s.input = {
           aim: Math.atan2(dy, dx),
-          throttle: 0.50 + 0.45 * curvedMag,
+          throttle: 0.20 + 0.80 * curvedMag,
           fire: s.fireIds.size > 0,
           missile: s.missileIds.size > 0,
           special: s.specialIds.size > 0,
+          afterburner: s.abIds.size > 0,
+          roll: s.rollIds.size > 0,
         };
       } else {
         s.input = {
@@ -197,6 +217,8 @@ export function Controls({
           fire: s.fireIds.size > 0,
           missile: s.missileIds.size > 0,
           special: s.specialIds.size > 0,
+          afterburner: s.abIds.size > 0,
+          roll: s.rollIds.size > 0,
         };
       }
     } else {
@@ -206,6 +228,8 @@ export function Controls({
         fire: s.fireIds.size > 0,
         missile: s.missileIds.size > 0,
         special: s.specialIds.size > 0,
+        afterburner: s.abIds.size > 0,
+        roll: s.rollIds.size > 0,
       };
     }
     onInput(s.input);
@@ -264,6 +288,10 @@ export function Controls({
         s.missileIds.add(id);
       } else if (inCircle(x, y, spC, spR)) {
         s.specialIds.add(id);
+      } else if (inCircle(x, y, abC, AB_R)) {
+        s.abIds.add(id);
+      } else if (inCircle(x, y, rollC, ROLL_R)) {
+        s.rollIds.add(id);
       } else if (fixedStick) {
         // Fixed joystick: only grabs touches near its resting spot, and the base never moves.
         const dx = x - defaultBase.x;
@@ -354,12 +382,24 @@ export function Controls({
       } else {
         s.specialIds.delete(id);
       }
+      if (inCircle(pt.x, pt.y, abC, AB_R)) {
+        s.abIds.add(id);
+      } else {
+        s.abIds.delete(id);
+      }
+      if (inCircle(pt.x, pt.y, rollC, ROLL_R)) {
+        s.rollIds.add(id);
+      } else {
+        s.rollIds.delete(id);
+      }
     }
 
     // Clean up IDs of touches that are no longer on the screen
     for (const id of s.fireIds) if (!activeTouches.has(id)) s.fireIds.delete(id);
     for (const id of s.missileIds) if (!activeTouches.has(id)) s.missileIds.delete(id);
     for (const id of s.specialIds) if (!activeTouches.has(id)) s.specialIds.delete(id);
+    for (const id of s.abIds) if (!activeTouches.has(id)) s.abIds.delete(id);
+    for (const id of s.rollIds) if (!activeTouches.has(id)) s.rollIds.delete(id);
 
     emit();
     redraw();
@@ -376,6 +416,8 @@ export function Controls({
       s.fireIds.delete(id);
       s.missileIds.delete(id);
       s.specialIds.delete(id);
+      s.abIds.delete(id);
+      s.rollIds.delete(id);
       s.autoToggledIds.delete(id);
       if (id === s.stickId) {
         s.stickId = null;
@@ -394,12 +436,16 @@ export function Controls({
     for (const id of s.fireIds) if (!remainingTouches.has(id)) s.fireIds.delete(id);
     for (const id of s.missileIds) if (!remainingTouches.has(id)) s.missileIds.delete(id);
     for (const id of s.specialIds) if (!remainingTouches.has(id)) s.specialIds.delete(id);
+    for (const id of s.abIds) if (!remainingTouches.has(id)) s.abIds.delete(id);
+    for (const id of s.rollIds) if (!remainingTouches.has(id)) s.rollIds.delete(id);
     for (const id of s.autoToggledIds) if (!remainingTouches.has(id)) s.autoToggledIds.delete(id);
 
     if (e.nativeEvent.touches.length === 0) {
       s.fireIds.clear();
       s.missileIds.clear();
       s.specialIds.clear();
+      s.abIds.clear();
+      s.rollIds.clear();
       s.autoToggledIds.clear();
       s.stickId = null;
       s.base = { x: defaultBase.x, y: defaultBase.y };
@@ -539,8 +585,8 @@ export function Controls({
           editMode && (selected === 'missile' ? styles.editSelected : styles.editIdle),
         ]}
       >
-        <Text style={[styles.btnTextSmall, { fontSize: 12 * k('missile') }, hasMissileLock && missiles > 0 ? { color: '#ffb703', fontWeight: '900' } : null]}>
-          {hasMissileLock && missiles > 0 ? 'LOCK' : 'MISSILE'}
+        <Text style={[styles.btnTextSmall, { fontSize: 12 * k('missile') }, hasMissileLock && missiles > 0 ? { color: lockProgress >= 1 ? '#ffb703' : '#00e5ff', fontWeight: '900' } : null]}>
+          {hasMissileLock && missiles > 0 ? (lockProgress >= 1 ? 'LOCK!' : `SEEK ${Math.round(lockProgress * 100)}%`) : 'MISSILE'}
         </Text>
         <Text style={[styles.btnTextSmall, { fontSize: 12 * k('missile') }]}>{missiles}</Text>
       </View>
@@ -560,6 +606,52 @@ export function Controls({
         ) : null}
         <Text style={[styles.btnTextSmall, { fontSize: 12 * k('special') }]}>{specialLabel}</Text>
         {specialCd > 0 ? <Text style={[styles.btnTextSmall, { fontSize: 12 * k('special') }]}>{Math.ceil(specialCd)}</Text> : null}
+      </View>
+
+      {/* Afterburner (Hold to Burn Fuel) */}
+      <View
+        pointerEvents="none"
+        style={[
+          styles.btn,
+          styles.abBtn,
+          {
+            width: AB_R * 2,
+            height: AB_R * 2,
+            borderRadius: AB_R,
+            left: abC.x - AB_R,
+            top: abC.y - AB_R,
+          },
+          view.ab && styles.btnDown,
+          afterburner < 12 && !view.ab && styles.btnEmpty,
+        ]}
+      >
+        <View style={[styles.abFill, { height: `${Math.max(0, Math.min(100, afterburner))}%` }]} />
+        <Text style={[styles.btnTextSmall, { fontSize: 10 }]}>AB</Text>
+        <Text style={[styles.btnTextSmall, { fontSize: 8, color: '#ffd23f' }]}>{Math.round(afterburner)}%</Text>
+      </View>
+
+      {/* Evasive Barrel Roll */}
+      <View
+        pointerEvents="none"
+        style={[
+          styles.btn,
+          styles.rollBtn,
+          {
+            width: ROLL_R * 2,
+            height: ROLL_R * 2,
+            borderRadius: ROLL_R,
+            left: rollC.x - ROLL_R,
+            top: rollC.y - ROLL_R,
+          },
+          view.roll && styles.btnDown,
+          rollCd > 0 && styles.btnEmpty,
+        ]}
+      >
+        {rollCd > 0 ? (
+          <View style={[styles.cdFill, { height: `${Math.min(100, (rollCd / 3.0) * 100)}%` }]} />
+        ) : null}
+        <Text style={[styles.btnTextSmall, { fontSize: 10 }]}>ROLL</Text>
+        {rollCd > 0 ? <Text style={[styles.btnTextSmall, { fontSize: 9 }]}>{rollCd.toFixed(1)}</Text> : null}
       </View>
       </View>
 
@@ -663,6 +755,9 @@ const styles = StyleSheet.create({
   autoBtn: { backgroundColor: 'rgba(5,15,30,0.75)', borderWidth: 2.2 },
   missileBtn: { backgroundColor: 'rgba(255,170,0,0.65)', borderColor: 'rgba(255,210,63,0.7)' },
   specialBtn: { backgroundColor: 'rgba(0,229,255,0.65)', borderColor: 'rgba(0,245,212,0.8)', overflow: 'hidden' },
+  abBtn: { backgroundColor: 'rgba(20,25,40,0.75)', borderColor: 'rgba(255,140,0,0.85)', overflow: 'hidden' },
+  abFill: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(255,140,0,0.38)' },
+  rollBtn: { backgroundColor: 'rgba(30,45,75,0.75)', borderColor: 'rgba(46,229,157,0.85)', overflow: 'hidden' },
   cdFill: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.45)' },
   btnDown: { transform: [{ scale: 0.92 }], backgroundColor: 'rgba(255,255,255,0.55)' },
   btnEmpty: { opacity: 0.4 },

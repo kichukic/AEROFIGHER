@@ -63,7 +63,11 @@ export class Feedback {
           }
           break;
         case 'hit':
-          if (me && Math.hypot(e.x - me.x, e.y - me.y) < 60) this.sfx('hit', 0.8);
+          if (me && Math.hypot(e.x - me.x, e.y - me.y) < 60) {
+            this.sfx('hit', 0.8);
+          } else if (e.attacker === myId && e.victim && e.victim !== myId) {
+            this.sfx('hit', 0.42);
+          }
           break;
         case 'pickup':
           if (e.id === myId) this.sfx('pickup', 0.8);
@@ -128,17 +132,22 @@ export class Feedback {
       this.sfx(gunSfxFor(me.type), 0.34);
     }
 
-    // Incoming missile warning: any enemy missile close and pointed at us.
+    // Incoming missile warning: escalating urgent chirp cadence as enemy missile closes in.
     if (this.warnCd <= 0) {
+      let closestThreat = Infinity;
       for (const m of w.missiles) {
+        if (m.owner === myId) continue;
         const d = Math.hypot(m.x - me.x, m.y - me.y);
-        if (d > 480 || d < 1) continue;
+        if (d > 700 || d < 1) continue;
         const toMe = Math.atan2(me.y - m.y, me.x - m.x);
-        if (Math.abs(angleDiff(m.angle, toMe)) < 0.45) {
-          this.sfx('warn', 0.7);
-          this.warnCd = 0.35;
-          break;
+        if (m.target === myId || Math.abs(angleDiff(m.angle, toMe)) < 0.65) {
+          if (d < closestThreat) closestThreat = d;
         }
+      }
+      if (closestThreat < Infinity) {
+        const proximity = 1 - Math.min(1, closestThreat / 700);
+        this.sfx('warn', 0.5 + 0.4 * proximity);
+        this.warnCd = Math.max(0.16, 0.48 - 0.32 * proximity);
       }
     }
 

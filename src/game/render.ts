@@ -437,11 +437,21 @@ export interface HitArc {
   life: number;
 }
 
+export interface HitMarker {
+  x: number;
+  y: number;
+  age: number;
+  life: number;
+  isKill: boolean;
+  shielded: boolean;
+}
+
 export class FxSystem {
   list: Fx[] = [];
   craters: GroundCrater[] = [];
   wakes: CloudWake[] = [];
   hitArcs: HitArc[] = [];
+  hitMarkers: HitMarker[] = [];
   planeMoisture: Record<string, number> = {};
   private smokeTimer = 0;
   private wakeDropTimer = 0;
@@ -676,6 +686,24 @@ export class FxSystem {
           });
           if (this.hitArcs.length > 6) this.hitArcs.shift();
         }
+        // World-space reticle hitmarker when local player lands a hit
+        if (myId && e.attacker === myId && e.victim && e.victim !== myId) {
+          this.hitMarkers.push({
+            x: e.x,
+            y: e.y,
+            age: 0,
+            life: 0.18,
+            isKill: false,
+            shielded: Boolean(e.shielded),
+          });
+          if (this.hitMarkers.length > 10) this.hitMarkers.shift();
+        }
+      } else if (e.t === 'kill' && myId && e.killer === myId && e.victim !== myId) {
+        const last = this.hitMarkers[this.hitMarkers.length - 1];
+        if (last) {
+          last.isKill = true;
+          last.life = 0.32;
+        }
       } else if (e.t === 'special') {
         const life = e.kind === 'flare' ? 1.0 : e.kind === 'cloak' ? 1.2 : e.kind === 'overdrive' ? 0.75 : 0.4;
         this.list.push({ x: e.x, y: e.y, age: 0, life, kind: e.kind });
@@ -694,6 +722,10 @@ export class FxSystem {
       this.hitArcs[i].age += dt;
     }
     this.hitArcs = this.hitArcs.filter((ha) => ha.age < ha.life);
+    for (let i = 0; i < this.hitMarkers.length; i++) {
+      this.hitMarkers[i].age += dt;
+    }
+    this.hitMarkers = this.hitMarkers.filter((hm) => hm.age < hm.life);
 
     // 1) Update active cloud wakes
     for (let i = 0; i < this.wakes.length; i++) {
@@ -1146,6 +1178,8 @@ function drawGroundCraters(
 export interface Camera {
   x: number;
   y: number;
+  zoom?: number;
+  lockProgress?: number;
 }
 
 export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: Camera, vw: number, vh: number, time: number) {
@@ -1158,8 +1192,8 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
   const mp = mapPaints(mapDef.palette, mapDef.id);
   canvas.drawRect(Skia.XYWHRect(0, 0, vw, vh), mp.zone);
 
-  // Zoom out a little so you can see more of the sky around you on a tall phone screen.
-  const zoom = vw < vh ? 0.78 : 0.9;
+  // Dynamic speed zoom (fallback to aspect default)
+  const zoom = cam.zoom ?? (vw < vh ? 0.78 : 0.9);
   const wvw = vw / zoom;
   const wvh = vh / zoom;
   canvas.save();
@@ -1532,27 +1566,34 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
         }
       }
 
-      // Dedicated Missile Lock Reticle
+      // Dedicated Missile Lock Reticle with progressive seek-to-lock animation
       const mLockTargetId = findLockTarget(w, p);
-      if (mLockTargetId) {
+      if (mLockTargetId && p.missiles > 0) {
         const mTarget = w.planes.find((pl) => pl.id === mLockTargetId);
         if (mTarget && mTarget.alive) {
           const mtPose = s.pose(mTarget);
-          const mRad = (PLANES[mTarget.type].radius + 14) * (1 + Math.sin(time * 18) * 0.08);
-          // Pulsing lock diamond [ ⟐ ]
+          const lockProg = Math.max(0, Math.min(1, cam.lockProgress ?? 1));
+          const isLocked = lockProg >= 1;
+          const baseRad = PLANES[mTarget.type].radius + 14;
+          const mRad = baseRad * (isLocked ? 1 + Math.sin(time * 18) * 0.08 : 1.75 - 0.75 * lockProg);
+          const reticlePaint = isLocked ? c.p.lock : c.p.aimLine;
           canvas.save();
           canvas.translate(mtPose.x, mtPose.y);
+          if (!isLocked) {
+            canvas.rotate((1 - lockProg) * 55 + Math.sin(time * 10) * 6, 0, 0);
+          }
           // Diamond reticle lines
-          canvas.drawLine(0, -mRad, mRad, 0, c.p.lock);
-          canvas.drawLine(mRad, 0, 0, mRad, c.p.lock);
-          canvas.drawLine(0, mRad, -mRad, 0, c.p.lock);
-          canvas.drawLine(-mRad, 0, 0, -mRad, c.p.lock);
-          // Inner crosshairs
-          canvas.drawLine(-mRad * 0.45, 0, mRad * 0.45, 0, c.p.lock);
-          canvas.drawLine(0, -mRad * 0.45, 0, mRad * 0.45, c.p.lock);
+          canvas.drawLine(0, -mRad, mRad, 0, reticlePaint);
+          canvas.drawLine(mRad, 0, 0, mRad, reticlePaint);
+          canvas.drawLine(0, mRad, -mRad, 0, reticlePaint);
+          canvas.drawLine(-mRad, 0, 0, -mRad, reticlePaint);
+          if (isLocked) {
+            canvas.drawLine(-mRad * 0.45, 0, mRad * 0.45, 0, reticlePaint);
+            canvas.drawLine(0, -mRad * 0.45, 0, mRad * 0.45, reticlePaint);
+          }
           canvas.restore();
-          // Text label
-          canvas.drawText('LOCK', mtPose.x - 14, mtPose.y + mRad + 14, c.p.lock, c.smallFont);
+          const lockLabel = isLocked ? 'LOCK!' : `SEEK ${Math.round(lockProg * 100)}%`;
+          canvas.drawText(lockLabel, mtPose.x - 18, mtPose.y + mRad + 14, reticlePaint, c.smallFont);
         }
       }
 
@@ -1568,18 +1609,32 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     if (!protectedBlink) {
       const thr = Math.max(0, Math.min(1, (p.speed - st.minSpeed) / (st.maxSpeed - st.minSpeed)));
       const isHit = w.time < (p.hitFlashUntil ?? 0);
-      // Contrails at high speed
+      // High-G wingtip vapor ribbons + high-speed contrails
       const speedRatio = (p.speed - st.minSpeed) / Math.max(1, st.maxSpeed - st.minSpeed);
-      if (speedRatio > 0.55) {
+      const pullingHighG = Math.abs(p.bank ?? 0) > 0.55;
+      if (speedRatio > 0.55 || pullingHighG || p.afterburnerActive) {
         const cosP = Math.cos(pose.angle);
         const sinP = Math.sin(pose.angle);
-        const intensity = Math.min(1, (speedRatio - 0.55) / 0.45);
+        const perpX = -sinP;
+        const perpY = cosP;
+        const wingSpan = st.radius * ART_SCALE * 0.95;
+        const intensity = pullingHighG || p.afterburnerActive ? 0.9 : Math.min(1, (speedRatio - 0.55) / 0.45);
         for (let i = 1; i <= 6; i++) {
           const dist = 10 + i * 11;
-          const px = pose.x - cosP * dist;
-          const py = pose.y - sinP * dist;
-          c.p.trail.setAlphaf(Math.max(0, 0.32 * intensity - i * 0.04));
-          canvas.drawCircle(px, py, (1.4 + i * 0.5) * (st.radius * ART_SCALE / 12), c.p.trail);
+          const alpha = Math.max(0, 0.34 * intensity - i * 0.045);
+          c.p.trail.setAlphaf(alpha);
+          if (pullingHighG) {
+            const p1x = pose.x - cosP * dist + perpX * wingSpan;
+            const p1y = pose.y - sinP * dist + perpY * wingSpan;
+            const p2x = pose.x - cosP * dist - perpX * wingSpan;
+            const p2y = pose.y - sinP * dist - perpY * wingSpan;
+            canvas.drawCircle(p1x, p1y, 1.8 + i * 0.25, c.p.trail);
+            canvas.drawCircle(p2x, p2y, 1.8 + i * 0.25, c.p.trail);
+          } else {
+            const px = pose.x - cosP * dist;
+            const py = pose.y - sinP * dist;
+            canvas.drawCircle(px, py, (1.4 + i * 0.5) * (st.radius * ART_SCALE / 12), c.p.trail);
+          }
         }
         c.p.trail.setAlphaf(0.35);
       }
@@ -2093,6 +2148,20 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     }
   }
 
+  // World-space reticle hitmarkers ('X') where player's shots land
+  for (const hm of fx.hitMarkers) {
+    const t = hm.age / hm.life;
+    const alpha = Math.max(0, 1 - t);
+    const arm = hm.isKill ? 12 + t * 5 : 8 + t * 2;
+    const hmPaint = hm.isKill ? c.p.spark : hm.shielded ? c.p.shield : c.p.aimLine;
+    hmPaint.setAlphaf(alpha);
+    canvas.drawLine(hm.x - arm, hm.y - arm, hm.x - arm * 0.35, hm.y - arm * 0.35, hmPaint);
+    canvas.drawLine(hm.x + arm, hm.y - arm, hm.x + arm * 0.35, hm.y - arm * 0.35, hmPaint);
+    canvas.drawLine(hm.x - arm, hm.y + arm, hm.x - arm * 0.35, hm.y + arm * 0.35, hmPaint);
+    canvas.drawLine(hm.x + arm, hm.y + arm, hm.x + arm * 0.35, hm.y + arm * 0.35, hmPaint);
+    hmPaint.setAlphaf(1);
+  }
+
   canvas.restore();
 
   // ---------- Screen-space overlays ----------
@@ -2114,6 +2183,33 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     canvas.rotate((a * 180) / Math.PI, 0, 0);
     canvas.drawPath(c.arrow, fillFor(planeColor(w, p, s.myId)));
     canvas.restore();
+  }
+
+  // Incoming Missile Edge Chevrons (⚠ MSL) for missiles chasing or aimed at the player
+  if (me && me.alive) {
+    for (const mi of w.missiles) {
+      if (mi.owner === s.myId) continue;
+      if (isTeamMode(w.config.mode) && mi.team === me.team) continue;
+      const dToMe = Math.hypot(me.x - mi.x, me.y - mi.y);
+      const angToMe = Math.atan2(me.y - mi.y, me.x - mi.x);
+      const aimed = Math.abs(Math.atan2(Math.sin(mi.angle - angToMe), Math.cos(mi.angle - angToMe))) < 0.7;
+      if (mi.target !== s.myId && !(dToMe < 720 && aimed)) continue;
+      const dx = (mi.x - cam.x) * zoom;
+      const dy = (mi.y - cam.y) * zoom;
+      const a = Math.atan2(dy, dx);
+      const scale = Math.min((vw / 2 - 42) / Math.abs(Math.cos(a) || 1e-6), (vh / 2 - 42) / Math.abs(Math.sin(a) || 1e-6));
+      const ax = vw / 2 + Math.cos(a) * Math.min(scale, Math.hypot(dx, dy));
+      const ay = vh / 2 + Math.sin(a) * Math.min(scale, Math.hypot(dx, dy));
+      const pulse = 0.55 + 0.45 * Math.sin(time * 22);
+      c.p.lock.setAlphaf(pulse);
+      canvas.save();
+      canvas.translate(ax, ay);
+      canvas.rotate((a * 180) / Math.PI, 0, 0);
+      canvas.drawPath(c.arrow, c.p.lock);
+      canvas.restore();
+      canvas.drawText('⚠ MSL', ax - 18, ay + 20, c.p.lock, c.smallFont);
+      c.p.lock.setAlphaf(1);
+    }
   }
 
   // Minimap (top-right)
@@ -2170,8 +2266,8 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     canvas.drawRect(Skia.XYWHRect(4, 4, vw - 8, vh - 8), c.p.alertVignette);
   }
 
-  // Supersonic peripheral speed streaks when boosting / dashing
-  if (me && me.alive && (w.time < me.dashUntil || w.time < me.boostUntil || w.time < (me.overdriveUntil ?? 0))) {
+  // Supersonic peripheral speed streaks when boosting / dashing / afterburning
+  if (me && me.alive && (me.afterburnerActive || w.time < me.dashUntil || w.time < me.boostUntil || w.time < (me.overdriveUntil ?? 0))) {
     c.p.aimLine.setAlphaf(0.32);
     for (let li = 0; li < 12; li++) {
       const a = (li / 12) * Math.PI * 2 + Math.sin(time * 8 + li) * 0.08;
