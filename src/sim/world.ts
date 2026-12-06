@@ -30,11 +30,10 @@ export const RESPAWN_DELAY = 3;
 export const SPAWN_PROTECTION = 2;
 export const ZONE_MARGIN = 350; // how far past the arena edge a plane may stray (hard clamp)
 export const ZONE_DPS = 14; // damage per second while outside the arena
-export const MISSILE_SPEED = 245; // reduced so players can dodge and jiggle
-export const MISSILE_TURN = 3.0; // smoother seeker turn rate (less jerky, still evadable)
-export const MISSILE_LIFE = 4.5;
+export const MISSILE_SPEED = 365; // faster than all jets while remaining evadable via sharp banking or flares
+export const MISSILE_TURN = 3.4; // smooth seeker turn rate
+export const MISSILE_LIFE = 4.0;
 export const MISSILE_DAMAGE = 22;
-export const MISSILE_RETURN_DAMAGE = 11; // reduced damage on the missile's second (return) pass after a miss
 export const MISSILE_COOLDOWN = 0.5;
 export const MISSILE_LOCK_CONE = Math.PI * 0.70;
 export const MISSILE_LOCK_RANGE = 1000;
@@ -561,7 +560,7 @@ function stepPlane(w: World, p: Plane, input: Input, dt: number): void {
       x: p.x + Math.cos(p.angle) * (stats.radius + 6),
       y: p.y + Math.sin(p.angle) * (stats.radius + 6),
       angle: p.angle,
-      speed: Math.max(MISSILE_SPEED + 35, p.speed + 25),
+      speed: Math.max(MISSILE_SPEED + 45, p.speed + 60),
       target: lockTarget,
       life: MISSILE_LIFE,
     };
@@ -880,34 +879,9 @@ function stepProjectiles(w: World, dt: number): void {
       }
     }
 
-    // Single return pass: when a missile misses (loses lock or flies past its target),
-    // it performs one U-turn and comes back for a second attack at reduced damage,
-    // then is destroyed on the next miss/expiry.
-    if (!m.returned) {
-      let triggerReturn = false;
-      if (m.lostLock && m.target === null) triggerReturn = true;
-      if (target) {
-        const tdx = target.x - m.x;
-        const tdy = target.y - m.y;
-        const tdist = Math.hypot(tdx, tdy);
-        const dot = Math.cos(m.angle) * tdx + Math.sin(m.angle) * tdy;
-        // Missile has flown past the target without connecting
-        if (dot < -0.25 && tdist < 320) triggerReturn = true;
-      }
-      if (triggerReturn) {
-        m.returned = true;
-        m.angle += Math.PI;
-        m.target = null;
-        m.lostLock = true;
-        m.lostLockUntil = w.time + 0.9;
-        m.speed = MISSILE_SPEED;
-        m.life = Math.max(m.life, 1.8);
-      }
-    }
-
-    // Settle speed towards steady missile cruising speed (245 px/s)
+    // Settle speed towards steady missile cruising speed
     if (m.speed > MISSILE_SPEED) {
-      m.speed = Math.max(MISSILE_SPEED, m.speed - dt * 40);
+      m.speed = Math.max(MISSILE_SPEED, m.speed - dt * 45);
     }
 
     m.x += Math.cos(m.angle) * m.speed * dt;
@@ -921,7 +895,7 @@ function stepProjectiles(w: World, dt: number): void {
       if (!p.alive || !isEnemy(w, m.owner, m.team, p)) continue;
       const r = PLANES[p.type].radius + 6;
       if (dist2(m.x, m.y, p.x, p.y) <= r * r) {
-        const dmg = m.returned ? MISSILE_RETURN_DAMAGE : MISSILE_DAMAGE;
+        const dmg = MISSILE_DAMAGE;
         damage(w, p, dmg, m.owner, 'missile');
         // Critical hit: missile impact impairs speed
         p.critSpeedUntil = w.time + 3.0;
@@ -937,18 +911,6 @@ function stepProjectiles(w: World, dt: number): void {
         w.events.push({ t: 'explode', x: m.x, y: m.y, big: false });
         hit = true;
         break;
-      }
-    }
-    if (!hit && w.birds?.length) {
-      for (const bird of w.birds) {
-        const r = bird.size * 0.6 + 6;
-        if (dist2(m.x, m.y, bird.x, bird.y) <= r * r) {
-          w.events.push({ t: 'explode', x: m.x, y: m.y, big: false });
-          w.events.push({ t: 'hit', x: m.x, y: m.y, dmg: m.returned ? MISSILE_RETURN_DAMAGE : MISSILE_DAMAGE });
-          respawnBird(w, bird);
-          hit = true;
-          break;
-        }
       }
     }
     if (!hit) keptM.push(m);

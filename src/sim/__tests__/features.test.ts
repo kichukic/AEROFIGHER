@@ -363,9 +363,22 @@ describe('true homing missiles', () => {
     });
 
     step(w, {});
-    // Target was too far off-boresight, missile must lose lock and not re-lock
+    // Target was too far off-boresight, missile must lose lock and fly straight (not flip 180 deg)
     expect(w.missiles[0].target).toBeNull();
     expect(w.missiles[0].lostLock).toBe(true);
+    expect(Math.abs(w.missiles[0].angle)).toBeLessThan(0.5);
+  });
+
+  test('missile is faster than top jets and catches fleeing target', () => {
+    const w = createWorld(configFor('ffa', 'ocean'), two('valkyrie', 'valkyrie'));
+    park(w);
+    w.planes[0].x = 1000; w.planes[0].y = 1000; w.planes[0].angle = 0;
+    w.planes[1].x = 1350; w.planes[1].y = 1000; w.planes[1].angle = 0;
+    w.planes[0].missiles = 1;
+    const startHp = w.planes[1].hp;
+    step(w, { a: go({ missile: true }) });
+    for (let i = 0; i < 240; i++) step(w, { b: go({ aim: 0, throttle: 1 }) });
+    expect(w.planes[1].hp).toBeLessThan(startHp);
   });
 
   test('missed missile expiring its life lands on ground with ground explosion event', () => {

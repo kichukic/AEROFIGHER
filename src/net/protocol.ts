@@ -124,7 +124,7 @@ export function applySnapshot(w: World, s: Snapshot): void {
   const ids = new Set(s.P.map((sp) => sp[0]));
   w.planes = w.planes.filter((p) => ids.has(p.id));
   w.bullets = s.B.map(([id, x, y, vx, vy]) => ({ id, x, y, vx, vy, owner: '', team: -1, life: 1, dmg: 0 }));
-  w.missiles = s.M.map(([id, x, y, angle]) => ({ id, x, y, angle, owner: '', team: -1, speed: 245, target: null, life: 1 }));
+  w.missiles = s.M.map(([id, x, y, angle]) => ({ id, x, y, angle, owner: '', team: -1, speed: 365, target: null, life: 1 }));
   w.pickups = s.K.map(([id, kind, x, y]) => ({ id, kind, x, y }));
   if (s.C) {
     w.crates = s.C.map(([id, perk, x, y, descentY]) => ({
