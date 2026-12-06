@@ -30,8 +30,8 @@ export const RESPAWN_DELAY = 3;
 export const SPAWN_PROTECTION = 2;
 export const ZONE_MARGIN = 350; // how far past the arena edge a plane may stray (hard clamp)
 export const ZONE_DPS = 14; // damage per second while outside the arena
-export const MISSILE_SPEED = 450; // faster than normal & boosted jets while remaining evadable via hard breaks or flares
-export const MISSILE_TURN = 3.6; // responsive seeker turn rate
+export const MISSILE_SPEED = 480; // fast rocket cruise after booster ignition; still evadable via hard breaks or flares
+export const MISSILE_TURN = 3.8; // fluid proportional seeker turn rate
 export const MISSILE_LIFE = 3.5;
 export const MISSILE_DAMAGE = 22;
 export const MISSILE_COOLDOWN = 0.5;
@@ -553,14 +553,17 @@ function stepPlane(w: World, p: Plane, input: Input, dt: number): void {
     p.missileCd = isCluster ? 0.28 : MISSILE_COOLDOWN;
     p.missiles--;
     const lockTarget = findLockTarget(w, p);
+    const pylonSide = p.missiles % 2 === 0 ? 1 : -1;
+    const perpX = -Math.sin(p.angle) * pylonSide * stats.radius * 0.45;
+    const perpY = Math.cos(p.angle) * pylonSide * stats.radius * 0.45;
     const m: Missile = {
       id: w.nextId++,
       owner: p.id,
       team: p.team,
-      x: p.x + Math.cos(p.angle) * (stats.radius + 6),
-      y: p.y + Math.sin(p.angle) * (stats.radius + 6),
+      x: p.x + Math.cos(p.angle) * (stats.radius + 4) + perpX,
+      y: p.y + Math.sin(p.angle) * (stats.radius + 4) + perpY,
       angle: p.angle,
-      speed: Math.max(MISSILE_SPEED + 60, p.speed + 90),
+      speed: Math.max(250, p.speed * 0.95),
       target: lockTarget,
       life: MISSILE_LIFE,
     };
@@ -862,26 +865,27 @@ function stepProjectiles(w: World, dt: number): void {
         m.lostLock = true;
         m.lostLockUntil = w.time + 0.7;
       } else {
-        // Direct pursuit when close, predictive lead pursuit when distant
-        let desired: number;
-        if (dist < 160) {
-          desired = angleToTarget;
-        } else {
-          const tLead = Math.min(0.32, dist / Math.max(1, m.speed));
-          const targetVx = target.vx ?? (Math.cos(target.angle) * target.speed);
-          const targetVy = target.vy ?? (Math.sin(target.angle) * target.speed);
-          const leadX = target.x + targetVx * tLead;
-          const leadY = target.y + targetVy * tLead;
-          desired = Math.atan2(leadY - m.y, leadX - m.x);
-        }
-        // Achievable G-force turning rate allowing evasive jiggling
-        m.angle = turnTowards(m.angle, desired, MISSILE_TURN * dt);
+        // Smooth proportional lead pursuit (blends seamlessly at close range with zero angle snap)
+        const leadBlend = clamp((dist - 55) / 170, 0, 1);
+        const tLead = Math.min(0.36, dist / Math.max(1, m.speed)) * leadBlend;
+        const targetVx = target.vx ?? (Math.cos(target.angle) * target.speed);
+        const targetVy = target.vy ?? (Math.sin(target.angle) * target.speed);
+        const leadX = target.x + targetVx * tLead;
+        const leadY = target.y + targetVy * tLead;
+        const desired = Math.atan2(leadY - m.y, leadX - m.x);
+
+        // Smooth turn-rate ramp right after leaving the wing pylon
+        const age = Math.max(0, MISSILE_LIFE - m.life);
+        const railRamp = clamp(0.35 + (age / 0.14) * 0.65, 0.35, 1);
+        m.angle = turnTowards(m.angle, desired, MISSILE_TURN * railRamp * dt);
       }
     }
 
-    // Settle speed towards steady missile cruising speed
-    if (m.speed > MISSILE_SPEED) {
-      m.speed = Math.max(MISSILE_SPEED, m.speed - dt * 45);
+    // Rocket motor booster acceleration up to cruise speed (480 px/s)
+    if (m.speed < MISSILE_SPEED) {
+      m.speed = Math.min(MISSILE_SPEED, m.speed + dt * 680);
+    } else if (m.speed > MISSILE_SPEED) {
+      m.speed = Math.max(MISSILE_SPEED, m.speed - dt * 60);
     }
 
     m.x += Math.cos(m.angle) * m.speed * dt;

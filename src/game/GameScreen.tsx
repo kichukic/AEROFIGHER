@@ -219,7 +219,7 @@ export function GameScreen() {
       const events = session.update(dt);
       handleEvents(events);
       feedback.update(dt, events, inputRef.current, cam);
-      fx.update(dt, session.world.planes, session.world.clouds, session.world.time);
+      fx.update(dt, session.world.planes, session.world.clouds, session.world.time, session.world.missiles);
 
       // Camera follows our plane smoothly.
       const me = session.world.planes.find((p) => p.id === session.myId);

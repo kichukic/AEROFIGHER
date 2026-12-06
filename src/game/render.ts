@@ -1,6 +1,6 @@
 import { matchFont, PaintStyle, Skia, SkCanvas, SkFont, SkPaint, SkPath, StrokeCap } from '@shopify/react-native-skia';
 import { PLANES } from '../sim/planes';
-import { Cloud, GameEvent, isTeamMode, PickupKind, Plane, PlaneType, World } from '../sim/types';
+import { Cloud, GameEvent, isTeamMode, Missile, PickupKind, Plane, PlaneType, World } from '../sim/types';
 import { MAPS, MapPalette } from '../sim/maps';
 import { findAutoFireTarget, findLockTarget, FLAG_RADIUS } from '../sim/world';
 import { GameSession } from './session';
@@ -684,7 +684,7 @@ export class FxSystem {
     if (this.list.length > 160) this.list.splice(0, this.list.length - 160);
   }
 
-  update(dt: number, planes?: Plane[], clouds?: Cloud[], worldTime = 0) {
+  update(dt: number, planes?: Plane[], clouds?: Cloud[], worldTime = 0, missiles?: Missile[]) {
     // 0) Update ground craters & directional hit arcs
     for (let i = 0; i < this.craters.length; i++) {
       this.craters[i].age += dt;
@@ -753,6 +753,36 @@ export class FxSystem {
         });
       }
       if (this.list.length > 700) this.list.splice(0, this.list.length - 700);
+    }
+    // World-space rocket exhaust plume + booster sparks (curves naturally with rocket trajectory)
+    if (missiles && missiles.length > 0) {
+      for (const mi of missiles) {
+        const cosM = Math.cos(mi.angle);
+        const sinM = Math.sin(mi.angle);
+        const tailX = mi.x - cosM * 11;
+        const tailY = mi.y - sinM * 11;
+        this.list.push({
+          x: tailX,
+          y: tailY,
+          vx: -cosM * 28 + (Math.random() - 0.5) * 18,
+          vy: -sinM * 28 + (Math.random() - 0.5) * 18,
+          age: 0,
+          life: 0.65 + Math.random() * 0.3,
+          kind: 'engineTrail',
+          radius: 2.8 + Math.random() * 1.4,
+        });
+        this.list.push({
+          x: tailX - cosM * 3,
+          y: tailY - sinM * 3,
+          vx: -cosM * 70 + (Math.random() - 0.5) * 26,
+          vy: -sinM * 70 + (Math.random() - 0.5) * 26,
+          age: 0,
+          life: 0.14 + Math.random() * 0.1,
+          kind: 'fireEmber',
+          radius: 2.4 + Math.random() * 1.3,
+        });
+      }
+      if (this.list.length > 750) this.list.splice(0, this.list.length - 750);
     }
 
     // 3) Aircraft cloud interactions & smoke trails
@@ -1375,8 +1405,6 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     const my = mi.y + Math.sin(mi.angle) * mi.speed * ex;
     if (!visible(mx, my, 45)) continue;
     const ms = mStyles[ownerTypes[mi.owner] ?? 'fighter'];
-    const cosA = Math.cos(mi.angle);
-    const sinA = Math.sin(mi.angle);
 
     // Missile drop shadow cast onto ground: converges onto missile as flight altitude drops
     const alt = Math.max(0, Math.min(1, mi.life / 0.85));
@@ -1390,30 +1418,18 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     canvas.drawPath(c.missileBody, c.p.missileShadow);
     canvas.restore();
 
-    // Billowing expanding smoke trail with slight turbulence (lingers briefly)
-    for (let i = 1; i <= 11; i++) {
-      const dist = 12 + i * 9.5;
-      const turb = Math.sin(time * 6 + mi.id + i * 1.7) * (1.2 + i * 0.35);
-      const perpX = -sinA * turb;
-      const perpY = cosA * turb;
-      const puffX = mx - cosA * dist + perpX;
-      const puffY = my - sinA * dist + perpY;
-      c.p.trail.setAlphaf(Math.max(0, 0.46 - i * 0.042));
-      canvas.drawCircle(puffX, puffY, (2.2 + i * 1.05) * ms.scale, c.p.trail);
-    }
-    c.p.trail.setAlphaf(0.35);
-
     // Sleek missile airframe, fins, warhead nose, and flickering rocket exhaust cone
     canvas.save();
     canvas.translate(mx, my);
     canvas.rotate((mi.angle * 180) / Math.PI, 0, 0);
     canvas.scale(ms.scale, ms.scale);
 
-    // Flickering rocket motor exhaust cone
-    const mFlicker = 0.85 + Math.sin(time * 50 + mi.id) * 0.2;
-    const coneLen = 13 * mFlicker;
-    canvas.drawOval(Skia.XYWHRect(-9 - coneLen, -3.2, coneLen + 1, 6.4), ms.flameOuter);
-    canvas.drawOval(Skia.XYWHRect(-9 - coneLen * 0.55, -1.7, coneLen * 0.6, 3.4), ms.flameInner);
+    // Dynamic flickering rocket motor exhaust torch & shock diamond
+    const mFlicker = 0.88 + Math.sin(time * 55 + mi.id * 3) * 0.22;
+    const coneLen = 19 * mFlicker;
+    canvas.drawOval(Skia.XYWHRect(-9 - coneLen, -3.5, coneLen + 2, 7.0), ms.flameOuter);
+    canvas.drawOval(Skia.XYWHRect(-9 - coneLen * 0.58, -1.8, coneLen * 0.62, 3.6), ms.flameInner);
+    canvas.drawCircle(-13.5 - coneLen * 0.25, 0, 1.5, ms.flameInner);
 
     // Dark outline / fuselage / fins / pointed warhead nose
     canvas.drawPath(c.missileFins, ms.fins);
