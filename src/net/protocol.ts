@@ -65,7 +65,7 @@ export interface Snapshot {
   end?: { w: string | null; wt: number | null };
 }
 
-const F_ALIVE = 1, F_SHIELD = 2, F_BOOST = 4, F_PROTECT = 8, F_OOB = 16, F_DASH = 32, F_FLARE = 64, F_IN_CLOUD = 128, F_AB = 256, F_ROLL = 512;
+const F_ALIVE = 1, F_SHIELD = 2, F_BOOST = 4, F_PROTECT = 8, F_OOB = 16, F_DASH = 32, F_FLARE = 64, F_IN_CLOUD = 128, F_AB = 256, F_ROLL = 512, F_LANDING = 1024;
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -81,7 +81,7 @@ export function encodeSnapshot(w: World): Snapshot {
       (p.alive ? F_ALIVE : 0) | (t < p.shieldUntil ? F_SHIELD : 0) | (t < p.boostUntil ? F_BOOST : 0) |
         (t < p.spawnProtectUntil ? F_PROTECT : 0) | (p.outOfBoundsTime > 0 ? F_OOB : 0) |
         (t < p.dashUntil ? F_DASH : 0) | (t < p.flareUntil ? F_FLARE : 0) | (p.inCloud ? F_IN_CLOUD : 0) |
-        (p.afterburnerActive ? F_AB : 0) | (t < (p.rollUntil ?? 0) ? F_ROLL : 0),
+        (p.afterburnerActive ? F_AB : 0) | (t < (p.rollUntil ?? 0) ? F_ROLL : 0) | (p.landing ? F_LANDING : 0),
       p.kills, p.deaths, p.missiles, r1(p.specialCd), p.caps,
     ]),
     B: w.bullets.map((b) => [b.id, r1(b.x), r1(b.y), r1(b.vx), r1(b.vy)]),
@@ -121,6 +121,7 @@ export function applySnapshot(w: World, s: Snapshot): void {
     p.inCloud = (flags & F_IN_CLOUD) !== 0;
     p.afterburnerActive = (flags & F_AB) !== 0;
     p.rollUntil = flags & F_ROLL ? far : 0;
+    p.landing = (flags & F_LANDING) !== 0;
     p.kills = sp[7]; p.deaths = sp[8]; p.missiles = sp[9]; p.specialCd = sp[10] ?? 0; p.caps = sp[11] ?? 0;
   }
   // Planes that left the match.

@@ -231,14 +231,22 @@ export function getTerrain(mapId: MapId, arenaW: number, arenaH: number): Terrai
     }
   }
 
-  // 2. Airfield Runway (placed near center or lower third)
+  // 2. Airfield Runway (all land maps share the canonical Landing / Rearm Track)
   if (mapId === 'farmland' || mapId === 'night') {
     runway = {
       x: arenaW * 0.5,
       y: arenaH * 0.65,
       length: 750,
       width: 72,
-      angle: 0.05, // slightly off-axis for realism
+      angle: 0.05,
+    };
+  } else if (mapId !== 'ocean') {
+    runway = {
+      x: arenaW * 0.5,
+      y: arenaH * 0.65,
+      length: 680,
+      width: 72,
+      angle: 0.04,
     };
   }
 

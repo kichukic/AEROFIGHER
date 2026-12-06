@@ -146,6 +146,11 @@ export function Hud({ session, feed, accolade }: { session: GameSession; feed: K
             ) : null}
             {w.time < (me.rollUntil ?? 0) ? <Text style={[styles.tag, { backgroundColor: '#2ee59d', color: '#04111d' }]}>ROLL</Text> : null}
             {me.afterburnerActive ? <Text style={[styles.tag, { backgroundColor: '#ff6b1a', color: '#04111d' }]}>AB</Text> : null}
+            {me.landing && (me.rearmProgress ?? 0) > 0 ? (
+              <Text style={[styles.tag, { backgroundColor: '#ffd23f', color: '#04111d' }]}>
+                REARM {Math.max(0, 5 - (me.rearmProgress ?? 0)).toFixed(1)}s
+              </Text>
+            ) : null}
             <Text style={styles.statusSmall}>K {me.kills}  D {me.deaths}</Text>
           </View>
         </View>

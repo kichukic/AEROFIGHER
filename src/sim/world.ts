@@ -18,6 +18,7 @@ import {
   PickupKind,
   Plane,
   PlayerSlot,
+  RunwayDef,
   SupplyCrate,
   Weapon,
   World,
@@ -50,6 +51,8 @@ export const AFTERBURNER_DRAIN = 28; // fuel/s while burning (~3.5s)
 export const AFTERBURNER_REGEN = 16; // fuel/s while idle (~6.2s)
 export const ROLL_DURATION = 0.38;
 export const ROLL_COOLDOWN = 4.0;
+export const REARM_DURATION = 5.0;
+export const REARM_MISSILES = 10;
 export const DASH_TIME = 1.2;
 export const DASH_MULT = 1.75;
 export const FLARE_TIME = 1.5;
@@ -86,6 +89,44 @@ function isEnemy(w: World, ownerId: string, team: number, b: Plane): boolean {
   return true;
 }
 
+export function getRunway(config: MatchConfig): RunwayDef {
+  if (config.map === 'ocean') {
+    return {
+      x: config.arenaW * 0.35,
+      y: config.arenaH * 0.45,
+      length: 320,
+      width: 110,
+      angle: -0.15,
+    };
+  }
+  if (config.map === 'farmland' || config.map === 'night') {
+    return {
+      x: config.arenaW * 0.5,
+      y: config.arenaH * 0.65,
+      length: 750,
+      width: 72,
+      angle: 0.05,
+    };
+  }
+  return {
+    x: config.arenaW * 0.5,
+    y: config.arenaH * 0.65,
+    length: 680,
+    width: 72,
+    angle: 0.04,
+  };
+}
+
+export function isOnRunway(pt: { x: number; y: number }, rw: RunwayDef, pad = 0): boolean {
+  const dx = pt.x - rw.x;
+  const dy = pt.y - rw.y;
+  const cosA = Math.cos(-rw.angle);
+  const sinA = Math.sin(-rw.angle);
+  const lx = dx * cosA - dy * sinA;
+  const ly = dx * sinA + dy * cosA;
+  return Math.abs(lx) <= rw.length * 0.5 + pad && Math.abs(ly) <= rw.width * 0.5 + pad;
+}
+
 function newPlane(w: World, s: PlayerSlot): Plane {
   const stats = PLANES[s.type];
   return {
@@ -96,6 +137,7 @@ function newPlane(w: World, s: PlayerSlot): Plane {
     dashUntil: 0, flareUntil: 0, spawnProtectUntil: 0, outOfBoundsTime: 0, inCloud: false, heat: 0, stunUntil: 0, railgunUntil: 0,
     kills: 0, deaths: 0, caps: 0, streak: 0, lastKillTime: 0, multiKills: 0, weaponLevel: 1, flares: (s.type === 'fighter' || s.type === 'stealth') ? 2 : 0,
     afterburner: 100, afterburnerActive: false, rollUntil: 0, rollCd: 0, rollDir: 1,
+    rearmProgress: 0, landing: false,
   };
 }
 
@@ -146,6 +188,7 @@ function createBirds(config: MatchConfig, seed: number): Bird[] {
 
 export function createWorld(config: MatchConfig, slots: PlayerSlot[], seed = 12345): World {
   const map = MAPS[config.map] ?? MAPS.ocean;
+  const rw = getRunway(config);
   const w: World = {
     tick: 0,
     time: 0,
@@ -156,7 +199,9 @@ export function createWorld(config: MatchConfig, slots: PlayerSlot[], seed = 123
     pickups: [],
     crates: [],
     flags: [],
-    obstacles: map.obstacles.map((o: Obstacle, i: number) => ({ ...o, hp: 60, maxHp: 60, vx: (i % 3 === 0) ? 25 : 0, vy: (i % 3 === 1) ? 20 : 0 })),
+    obstacles: map.obstacles
+      .filter((o: Obstacle) => !isOnRunway(o, rw, o.r + 36))
+      .map((o: Obstacle, i: number) => ({ ...o, hp: 60, maxHp: 60, vx: (i % 3 === 0) ? 25 : 0, vy: (i % 3 === 1) ? 20 : 0 })),
     clouds: createClouds(config),
     birds: createBirds(config, seed),
     nextId: 1,
@@ -261,6 +306,8 @@ function spawnPlane(w: World, p: Plane): void {
   p.rollUntil = 0;
   p.rollCd = 0;
   p.rollDir = 1;
+  p.rearmProgress = 0;
+  p.landing = false;
 }
 
 function triggerBarrelRoll(w: World, p: Plane): void {
@@ -535,7 +582,44 @@ function stepPlane(w: World, p: Plane, input: Input, dt: number): void {
     triggerBarrelRoll(w, p);
   }
 
-  movePlane(p, input, dt, speedMult(w, p), w.time);
+  // Landing Track Rearm mechanic: fly onto the runway and release stick (or hold throttle < 0.55) for 5s to refill to 10 missiles.
+  // Enemies can attack you freely while landed on the strip; pushing stick >= 0.55 aborts and takes off immediately.
+  const rw = getRunway(w.config);
+  const onTrack = isOnRunway(p, rw, 12);
+  const wantsLand = input.aim === null || input.throttle < 0.55;
+  if (onTrack && wantsLand && p.missiles < REARM_MISSILES && canStunFly && !p.isBot) {
+    p.landing = true;
+    p.afterburnerActive = false;
+    p.speed = Math.max(12, p.speed - stats.accel * 2.5 * dt);
+    const cosR = Math.cos(p.angle);
+    const sinR = Math.sin(p.angle);
+    p.vx = cosR * p.speed;
+    p.vy = sinR * p.speed;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.bank = (p.bank ?? 0) * Math.max(0, 1 - dt * 10);
+    p.rearmProgress = (p.rearmProgress ?? 0) + dt;
+    if (p.rearmProgress >= REARM_DURATION) {
+      p.missiles = REARM_MISSILES;
+      p.rearmProgress = 0;
+      p.landing = false;
+      p.speed = Math.max(stats.minSpeed * 1.15, 130);
+      p.vx = Math.cos(p.angle) * p.speed;
+      p.vy = Math.sin(p.angle) * p.speed;
+      w.events.push({ t: 'pickup', id: p.id, kind: 'missiles' });
+      w.events.push({
+        t: 'accolade',
+        id: p.id,
+        title: 'REARMED! 🚀',
+        subtitle: `${REARM_MISSILES} Missiles Loaded`,
+        color: '#ffd23f',
+      });
+    }
+  } else {
+    p.landing = false;
+    p.rearmProgress = 0;
+    movePlane(p, input, dt, speedMult(w, p), w.time);
+  }
   if (collideObstacles(p, w.obstacles)) {
     damage(w, p, CRASH_DAMAGE, null, 'crash');
     w.events.push({ t: 'hit', x: p.x, y: p.y, dmg: CRASH_DAMAGE });

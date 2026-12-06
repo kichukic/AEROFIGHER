@@ -80,6 +80,17 @@ export interface Plane {
   rollUntil?: number;
   rollCd?: number;
   rollDir?: number;
+  /** Landing track rearm timer (0..5s -> 10 missiles). */
+  rearmProgress?: number;
+  landing?: boolean;
+}
+
+export interface RunwayDef {
+  x: number;
+  y: number;
+  length: number;
+  width: number;
+  angle: number;
 }
 
 export type AirDropPerk = 'twin_vulcan' | 'energy_shield' | 'cluster_missile' | 'overdrive' | 'emp' | 'cluster_bomb' | 'railgun';

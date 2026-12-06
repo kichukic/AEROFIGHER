@@ -1,5 +1,5 @@
 /// <reference types="jest" />
-import { configFor, createClouds, createWorld, findAutoFireTarget, findLockTarget, step, DT, FLAG_RETURN_TIME } from '../world';
+import { configFor, createClouds, createWorld, findAutoFireTarget, findLockTarget, getRunway, REARM_DURATION, REARM_MISSILES, step, DT, FLAG_RETURN_TIME } from '../world';
 import { botInput } from '../bots';
 import { IDLE_INPUT, Input, MapId, PlayerSlot, World } from '../types';
 import { PLANES, SPECIALS } from '../planes';
@@ -432,6 +432,61 @@ describe('auto afterburner & auto evasive barrel roll', () => {
     for (let i = 0; i < 10; i++) step(w, { b: go({ aim: Math.PI, fire: true }) });
     expect((w.planes[0].rollCd ?? 0)).toBeGreaterThan(0);
     expect(w.missiles[0].target).toBeNull();
+  });
+});
+
+describe('landing track missile refill', () => {
+  test('landing on runway for 5s refills missiles to 10 while remaining attackable', () => {
+    const w = createWorld(configFor('ffa', 'farmland'), two('fighter', 'fighter'));
+    park(w);
+    const rw = getRunway(w.config);
+    const a = w.planes[0];
+    const b = w.planes[1];
+    a.x = rw.x - 100;
+    a.y = rw.y;
+    a.angle = rw.angle;
+    a.missiles = 0;
+
+    // 2.5 seconds landed -> still rearming and takes enemy damage if attacked
+    for (let i = 0; i < 75; i++) step(w, { a: go({ aim: null, throttle: 0.3 }) });
+    expect(a.landing).toBe(true);
+    expect(a.rearmProgress!).toBeGreaterThan(2.0);
+    expect(a.missiles).toBe(0);
+
+    // Enemy shoots landed plane -> damage applies (vulnerable while rearming)
+    b.x = a.x + 150;
+    b.y = a.y;
+    const hpBefore = a.hp;
+    for (let i = 0; i < 15; i++) step(w, { a: go({ aim: null, throttle: 0.3 }), b: go({ aim: Math.PI, fire: true }) });
+    expect(a.hp).toBeLessThan(hpBefore);
+
+    // Finish remaining time up to 5s -> refills to 10 missiles
+    for (let i = 0; i < 80 && a.missiles < REARM_MISSILES; i++) {
+      step(w, { a: go({ aim: null, throttle: 0.3 }) });
+    }
+    expect(a.missiles).toBe(REARM_MISSILES);
+    expect(a.landing).toBe(false);
+  });
+
+  test('pushing stick off aborts landing and resets progress', () => {
+    const w = createWorld(configFor('ffa', 'ocean'), two('interceptor', 'fighter'));
+    park(w);
+    const rw = getRunway(w.config);
+    const a = w.planes[0];
+    a.x = rw.x;
+    a.y = rw.y;
+    a.angle = rw.angle;
+    a.missiles = 1;
+
+    for (let i = 0; i < 30; i++) step(w, { a: go({ aim: null, throttle: 0.3 }) });
+    expect(a.landing).toBe(true);
+    expect(a.rearmProgress!).toBeGreaterThan(0.5);
+
+    // Throttle up to abort takeoff
+    step(w, { a: go({ aim: 0, throttle: 0.9 }) });
+    expect(a.landing).toBe(false);
+    expect(a.rearmProgress).toBe(0);
+    expect(a.missiles).toBe(1);
   });
 });
 
