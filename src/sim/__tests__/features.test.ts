@@ -1,5 +1,5 @@
 /// <reference types="jest" />
-import { configFor, createClouds, createWorld, findAutoFireTarget, findLockTarget, getRunway, REARM_DURATION, REARM_MISSILES, step, DT, FLAG_RETURN_TIME } from '../world';
+import { configFor, createClouds, createWorld, findAutoFireTarget, findLockTarget, getRunway, REARM_MISSILES, step, DT, FLAG_RETURN_TIME } from '../world';
 import { botInput } from '../bots';
 import { IDLE_INPUT, Input, MapId, PlayerSlot, World } from '../types';
 import { PLANES, SPECIALS } from '../planes';

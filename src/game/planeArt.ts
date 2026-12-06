@@ -337,7 +337,7 @@ function accentFor(color: string) {
   });
 }
 
-let common: {
+interface CommonPaints {
   outline: SkPaint;
   innerLine: SkPaint;
   panel: SkPaint;
@@ -356,9 +356,23 @@ let common: {
   hitFlash: SkPaint;
   flameOuterPath: SkPath;
   flameInnerPath: SkPath;
-} | null = null;
+  crackDark: SkPaint;
+  crackMetal: SkPaint;
+  scorchFill: SkPaint;
+  holeFill: SkPaint;
+  cavityFill: SkPaint;
+  sparLine: SkPaint;
+  amberCrack: SkPaint;
+  arcCyan: SkPaint;
+  arcYellow: SkPaint;
+  canopyCrack: SkPaint;
+  wingNotchPath: SkPath;
+  tailNotchPath: SkPath;
+  looseFlapPath: SkPath;
+}
+let common: CommonPaints | null = null;
 
-function getCommon() {
+function getCommon(): CommonPaints {
   if (common) return common;
   const shadow = fill('#000000', 0.28);
   common = {
@@ -380,8 +394,25 @@ function getCommon() {
     hitFlash: fill('#ffffff', 0.85),
     flameOuterPath: P('M 0 -0.11 Q -0.6 -0.08 -1 0 Q -0.6 0.08 0 0.11 Z'),
     flameInnerPath: P('M 0 -0.06 L -0.55 0 L 0 0.06 Z'),
+    crackDark: stroke('#090d16', 0.042, 0.92),
+    crackMetal: stroke('#cbd5e1', 0.022, 0.78),
+    scorchFill: fill('#0b0e14', 0.56),
+    holeFill: fill('#05070b', 0.92),
+    cavityFill: fill('#070a10', 0.94),
+    sparLine: stroke('#94a3b8', 0.028, 0.9),
+    amberCrack: stroke('#ff6b00', 0.036, 0.9),
+    arcCyan: stroke('#38bdf8', 0.032, 0.95),
+    arcYellow: stroke('#fde047', 0.026, 0.95),
+    canopyCrack: stroke('#e0f2fe', 0.022, 0.85),
+    wingNotchPath: P(poly([[0.18, 0.72], [0.02, 1.18], [-0.36, 1.16], [-0.46, 0.74], [-0.26, 0.68], [-0.14, 0.84], [0.02, 0.66]])),
+    tailNotchPath: P(poly([[-0.76, 0.34], [-0.98, 0.62], [-1.18, 0.58], [-1.08, 0.32], [-0.94, 0.41]])),
+    looseFlapPath: P(poly([[0, 0], [-0.36, -0.04], [-0.4, 0.16], [-0.06, 0.14]])),
   };
   return common;
+}
+
+export function planeScheme(type: PlaneType): Scheme {
+  return paintsFor(type).d.scheme;
 }
 
 /** Soft drop shadow (draw before all planes so shadows sit underneath). */
@@ -495,10 +526,128 @@ export function warmPlaneSprite(type: PlaneType, color: string): void {
   getPlaneSprite(type, color);
 }
 
+/** Draw multi-stage structural cracks, chipped wing/tail sections, exposed spars, loose flaps & sparks. */
+function drawAirframeDamage(
+  canvas: SkCanvas, d: Design, t: TypePaints, c: CommonPaints, acc: { fill: SkPaint; dark: SkPaint },
+  hpRatio: number, time: number, x: number, damageSeed: number,
+) {
+  const side = (damageSeed & 1) === 0 ? 1 : -1;
+  const altSide = -side;
+
+  // 1) Airframe-clipped cracks, soot streaks, bullet holes & burning fractures
+  canvas.save();
+  canvas.clipPath(d.silhouette, ClipOp.Intersect, true);
+
+  // Primary jagged fuselage/wing root cracks (< 88% HP)
+  const crackBranches: [number, number, number, number][] = [
+    [0.32, 0.06 * side, 0.08, 0.24 * side],
+    [0.08, 0.24 * side, -0.14, 0.19 * side],
+    [-0.14, 0.19 * side, -0.32, 0.46 * side],
+    [0.14, 0.18 * side, 0.26, 0.48 * side],
+  ];
+  for (const [ax, ay, bx, by] of crackBranches) {
+    canvas.drawLine(ax + 0.02, ay + 0.015 * side, bx + 0.02, by + 0.015 * side, c.crackMetal);
+    canvas.drawLine(ax, ay, bx, by, c.crackDark);
+  }
+
+  // Chipped leading wing edge nicks & soot trail
+  canvas.drawCircle(0.18, 0.56 * side, 0.075, c.scorchFill);
+  canvas.drawOval(R(-0.28, 0.52 * side - 0.04, 0.36, 0.09), c.scorchFill);
+
+  if (hpRatio < 0.65) {
+    // Bullet impact perforations with trailing black soot streaks & bright metal rims
+    const holes: [number, number, number][] = [
+      [0.44, -0.09 * side, 0.036],
+      [-0.08, 0.38 * side, 0.042],
+      [-0.42, -0.18 * side, 0.038],
+      [-0.68, 0.14 * side, 0.04],
+    ];
+    for (const [hx, hy, hr] of holes) {
+      canvas.drawOval(R(hx - 0.28, hy - hr * 0.9, 0.3, hr * 1.8), c.scorchFill);
+      canvas.drawCircle(hx, hy, hr + 0.014, c.crackMetal);
+      canvas.drawCircle(hx, hy, hr, c.holeFill);
+    }
+
+    // Opposite wing spiderweb crack lines
+    canvas.drawLine(0.05, 0.32 * altSide, -0.18, 0.62 * altSide, c.crackMetal);
+    canvas.drawLine(0.05, 0.32 * altSide, -0.18, 0.62 * altSide, c.crackDark);
+    canvas.drawLine(-0.08, 0.48 * altSide, -0.34, 0.42 * altSide, c.crackDark);
+  }
+
+  if (hpRatio < 0.42) {
+    // Deep split fuselage spine fracture with glowing ember core
+    const spine: [number, number, number, number][] = [
+      [0.62, -0.05 * side, 0.28, 0.1 * side],
+      [0.28, 0.1 * side, -0.06, -0.08 * side],
+      [-0.06, -0.08 * side, -0.45, 0.12 * side],
+      [-0.45, 0.12 * side, -0.84, -0.04 * side],
+    ];
+    for (const [ax, ay, bx, by] of spine) {
+      canvas.drawLine(ax, ay, bx, by, c.amberCrack);
+      canvas.drawLine(ax + 0.01, ay + 0.01, bx + 0.01, by + 0.01, c.crackDark);
+    }
+    // Scorched ruptured engine zone
+    canvas.drawCircle(-0.78, 0.08 * side, 0.2, c.scorchFill);
+  }
+  canvas.restore();
+
+  // 2) Cracked canopy glass web (< 65% HP)
+  if (hpRatio < 0.65) {
+    const cr = d.canopy;
+    const cx = cr.x + cr.width * 0.45;
+    const cy = cr.y + cr.height * (0.5 + 0.14 * side);
+    canvas.drawLine(cx - 0.11, cy - 0.05, cx + 0.12, cy + 0.04, c.canopyCrack);
+    canvas.drawLine(cx - 0.03, cy + 0.06, cx + 0.09, cy - 0.06, c.canopyCrack);
+  }
+
+  // 3) Torn missing wing chunk + exposed metallic internal ribs/spars (< 62% HP)
+  if (hpRatio < 0.62) {
+    canvas.save();
+    canvas.scale(1, side);
+    canvas.drawPath(c.wingNotchPath, c.cavityFill);
+    // Exposed snapped metal wing spars inside the torn wing cutout
+    canvas.drawLine(-0.08, 0.72, -0.05, 1.06, c.sparLine);
+    canvas.drawLine(-0.26, 0.72, -0.22, 1.04, c.sparLine);
+    canvas.drawLine(-0.34, 0.85, 0.02, 0.9, c.crackMetal);
+    canvas.drawPath(c.wingNotchPath, c.crackDark);
+    canvas.restore();
+  }
+
+  // 4) Sheared tail stabilizer tip + fluttering loose wing panel + electric sparks (< 42% HP)
+  if (hpRatio < 0.42) {
+    canvas.save();
+    canvas.scale(1, altSide);
+    canvas.drawPath(c.tailNotchPath, c.cavityFill);
+    canvas.drawLine(-0.88, 0.38, -1.04, 0.56, c.sparLine);
+    canvas.drawPath(c.tailNotchPath, c.crackDark);
+    canvas.restore();
+
+    // Fluttering cracked wing flap/panel oscillating rapidly in slipstream
+    const flutter = Math.sin(time * 42 + x * 0.3 + damageSeed) * 18;
+    canvas.save();
+    canvas.translate(-0.22, 0.62 * side);
+    canvas.rotate(flutter + side * 14, 0, 0);
+    canvas.drawPath(c.looseFlapPath, t.wing);
+    canvas.drawPath(c.looseFlapPath, acc.dark);
+    canvas.drawPath(c.looseFlapPath, c.crackDark);
+    canvas.restore();
+
+    // Intermittent short-circuit electric sparks snapping out of broken engine/wing
+    const pulse = Math.sin(time * 36 + damageSeed * 2.1);
+    if (pulse > 0.25) {
+      const zapX = -0.35 + (pulse - 0.25) * 0.15;
+      const zapY = 0.68 * side;
+      canvas.drawLine(zapX, zapY, zapX - 0.14, zapY + 0.16 * side, c.arcCyan);
+      canvas.drawLine(zapX - 0.14, zapY + 0.16 * side, zapX - 0.26, zapY + 0.04 * side, c.arcYellow);
+    }
+  }
+}
+
 /** Draw a plane. `throttle` (0..1) drives the jet flame; `time` animates propellers and flicker. */
 export function drawPlane(
   canvas: SkCanvas, type: PlaneType, x: number, y: number, angle: number, scale: number,
   color: string, throttle: number, time: number, bank: number = 0, isHit: boolean = false,
+  hpRatio: number = 1, damageSeed: number = 0,
 ) {
   const t = paintsFor(type);
   const d = t.d;
@@ -529,6 +678,11 @@ export function drawPlane(
     canvas.drawImageRect(sprite, SPRITE_SRC_RECT, SPRITE_DST_RECT, spritePaint, true);
   } else {
     drawStaticAirframe(canvas, type, color);
+  }
+
+  // Progressive battle damage overlay (cracks, chipped wings, loose flaps, canopy web & sparks)
+  if (hpRatio < 0.88) {
+    drawAirframeDamage(canvas, d, t, c, acc, hpRatio, time, x, damageSeed);
   }
 
   // 9) Sky Force Wingtip Navigation Strobes (Cyan on starboard, Red on port)

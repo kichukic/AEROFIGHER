@@ -4,7 +4,7 @@ import { Cloud, GameEvent, isTeamMode, MapId, Missile, PickupKind, Plane, PlaneT
 import { MAPS, MapPalette } from '../sim/maps';
 import { findAutoFireTarget, findLockTarget, FLAG_RADIUS, getRunway, REARM_DURATION, REARM_MISSILES } from '../sim/world';
 import { GameSession } from './session';
-import { drawPlane, drawPlaneShadow } from './planeArt';
+import { drawPlane, drawPlaneShadow, planeScheme } from './planeArt';
 import { drawCachedGround, drawCachedTrees, getTerrain } from './terrainArt';
 
 // ---------- Palette (Sky Force Reloaded Cinematic Sci-Fi Theme) ----------
@@ -73,6 +73,12 @@ function planePath(type: PlaneType): SkPath {
   return polyPath(pts[type]);
 }
 
+function idHash(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return Math.abs(h);
+}
+
 let cache: {
   paths: Record<PlaneType, SkPath>;
   arrow: SkPath;
@@ -92,6 +98,13 @@ let cache: {
   enemyMark: SkPath;
   birdWingPath: SkPath;
   birdTailPath: SkPath;
+  partWingChunk: SkPath;
+  partAileron: SkPath;
+  partTailFin: SkPath;
+  partHullPlate: SkPath;
+  partCanopyGlass: SkPath;
+  partCowling: SkPath;
+  partStrut: SkPath;
   fill: Record<string, SkPaint>;
   outline: SkPaint;
   font: SkFont;
@@ -280,6 +293,13 @@ function getCache() {
     enemyMark: Skia.Path.MakeFromSVGString('M -6 -6 L 6 -6 L 0 4 Z')!,
     birdWingPath: Skia.Path.MakeFromSVGString('M 0.28 0 Q 0.12 -0.52 -0.22 -1.0 Q -0.45 -0.75 -0.35 -0.35 Q -0.22 -0.12 -0.18 0 Q -0.22 0.12 -0.35 0.35 Q -0.45 0.75 -0.22 1.0 Q 0.12 0.52 0.28 0 Z')!,
     birdTailPath: Skia.Path.MakeFromSVGString('M -0.15 0 L -0.68 -0.24 L -0.74 0 L -0.68 0.24 Z')!,
+    partWingChunk: polyPath([[-1.1, -0.55], [0.9, -0.35], [1.1, 0.45], [0.1, 0.55], [-0.45, 0.15], [-0.95, 0.45]]),
+    partAileron: polyPath([[-1.2, -0.26], [1.2, -0.26], [1.05, 0.28], [-1.05, 0.28]]),
+    partTailFin: polyPath([[-0.8, -0.7], [0.65, -0.2], [0.9, 0.55], [-0.35, 0.72], [-0.75, 0.15]]),
+    partHullPlate: polyPath([[-0.9, -0.48], [0.85, -0.4], [0.95, 0.18], [0.35, 0.5], [-0.75, 0.44]]),
+    partCanopyGlass: polyPath([[-0.75, -0.2], [0.8, -0.45], [0.35, 0.55], [-0.4, 0.3]]),
+    partCowling: polyPath([[-0.85, -0.55], [0.7, -0.55], [0.95, 0.25], [0.25, 0.45], [-0.6, 0.38]]),
+    partStrut: polyPath([[-1.1, -0.14], [0.1, -0.18], [1.15, 0.08], [1.05, 0.28], [0.05, 0.06], [-1.05, 0.12]]),
     fill: {},
     outline: paint('#1b1b2f', 0.12),
     font,
@@ -359,6 +379,12 @@ function getCache() {
       bulletCoreHot: paint('#ffcc44'),
       bulletWhiteHot: paint('#ffffff'),
       bulletTrailGlow: paint('#ff4400', 0, 0.3),
+      partOutline: paint('#090d16', 0.24, 0.92),
+      partScorch: paint('#0a0c10', 0, 0.72),
+      partGlass: paint('#7dd3fc', 0, 0.85),
+      partGlassGlint: paint('#e0f2fe', 0, 0.9),
+      partRivet: paint('#cbd5e1'),
+      partOil: paint('#0f172a', 0, 0.82),
     },
   };
   return cache;
@@ -395,16 +421,23 @@ function strokeFor(color: string, width: number): SkPaint {
 }
 
 // ---------- Visual effects (client-side only) ----------
+type JetPartKind = 'wingChunk' | 'aileron' | 'tailFin' | 'hullPlate' | 'canopyGlass' | 'engineCowling' | 'strut';
+const ALL_JET_PARTS: JetPartKind[] = ['wingChunk', 'aileron', 'tailFin', 'hullPlate', 'canopyGlass', 'engineCowling', 'strut'];
+
 interface Fx {
   x: number;
   y: number;
   age: number;
   life: number;
-  kind: 'boom' | 'smallboom' | 'spark' | 'flare' | 'flak' | 'dash' | 'dmgText' | 'smokePuff' | 'fireEmber' | 'shockwave' | 'shrapnel' | 'casing' | 'cloak' | 'overdrive' | 'cloudVapor' | 'cloudMist' | 'cloudTrail' | 'groundShockwave' | 'groundFireball' | 'groundSmoke' | 'engineTrail';
+  kind: 'boom' | 'smallboom' | 'spark' | 'flare' | 'flak' | 'dash' | 'dmgText' | 'smokePuff' | 'fireEmber' | 'shockwave' | 'shrapnel' | 'casing' | 'cloak' | 'overdrive' | 'cloudVapor' | 'cloudMist' | 'cloudTrail' | 'groundShockwave' | 'groundFireball' | 'groundSmoke' | 'engineTrail' | 'jetPart' | 'rivet' | 'oilDrop';
   vx?: number;
   vy?: number;
   text?: string;
   color?: string;
+  accentColor?: string;
+  part?: JetPartKind;
+  hot?: boolean;
+  flutter?: number;
   radius?: number;
   angle?: number;
   vAngle?: number;
@@ -466,8 +499,96 @@ export class FxSystem {
   hitMarkers: HitMarker[] = [];
   planeMoisture: Record<string, number> = {};
   private prevFast: Record<string, boolean> = {};
+  private prevHp: Record<string, number> = {};
+  private shedTimers: Record<string, number> = {};
+  private lastHitBurstAt: Record<string, number> = {};
+  private planeMeta: Record<string, { type: PlaneType; angle: number; speed: number; base: string; wing: string; accent: string }> = {};
+  private simTime = 0;
   private smokeTimer = 0;
   private wakeDropTimer = 0;
+
+  spawnHitBreakage(
+    x: number,
+    y: number,
+    planeAngle: number,
+    planeSpeed: number,
+    baseColor: string,
+    wingColor: string,
+    accentColor: string,
+    dmg: number,
+    isHeavy: boolean,
+  ) {
+    const cosP = Math.cos(planeAngle);
+    const sinP = Math.sin(planeAngle);
+    const perpX = -sinP;
+    const perpY = cosP;
+    const partCount = isHeavy || dmg >= 22 ? 12 : dmg >= 13 ? 7 : 5;
+    const rivetCount = isHeavy || dmg >= 22 ? 10 : 6;
+    const oilCount = isHeavy || dmg >= 22 ? 6 : 3;
+
+    // Flying structural aircraft chunks peeling back & outward from impact
+    for (let i = 0; i < partCount; i++) {
+      const part = ALL_JET_PARTS[Math.floor(Math.random() * ALL_JET_PARTS.length)];
+      const side = Math.random() > 0.5 ? 1 : -1;
+      const latSpd = (55 + Math.random() * 145) * side;
+      const backSpd = Math.max(40, planeSpeed * (0.28 + Math.random() * 0.42));
+      const color =
+        part === 'wingChunk' || part === 'aileron' ? wingColor :
+        part === 'canopyGlass' ? '#7dd3fc' :
+        part === 'engineCowling' ? '#1e293b' :
+        part === 'strut' ? '#94a3b8' :
+        baseColor;
+      this.list.push({
+        x: x + (Math.random() - 0.5) * 10,
+        y: y + (Math.random() - 0.5) * 10,
+        vx: -cosP * backSpd + perpX * latSpd,
+        vy: -sinP * backSpd + perpY * latSpd,
+        age: 0,
+        life: 0.75 + Math.random() * 0.65,
+        kind: 'jetPart',
+        part,
+        color,
+        accentColor: part === 'tailFin' || part === 'wingChunk' ? accentColor : undefined,
+        hot: isHeavy ? Math.random() < 0.65 : Math.random() < 0.35,
+        flutter: 9 + Math.random() * 14,
+        radius: 4.5 + Math.random() * 4.5,
+        angle: Math.random() * Math.PI * 2,
+        vAngle: (Math.random() - 0.5) * 26,
+      });
+    }
+
+    // High-velocity metallic rivets, bolts & hull chips
+    for (let i = 0; i < rivetCount; i++) {
+      const a = planeAngle + Math.PI + (Math.random() - 0.5) * 2.1;
+      const spd = 95 + Math.random() * 185;
+      this.list.push({
+        x: x + (Math.random() - 0.5) * 6,
+        y: y + (Math.random() - 0.5) * 6,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        age: 0,
+        life: 0.45 + Math.random() * 0.35,
+        kind: 'rivet',
+        radius: 1.5 + Math.random() * 1.4,
+      });
+    }
+
+    // Ruptured hydraulic / fuel oil spray droplets
+    for (let i = 0; i < oilCount; i++) {
+      const a = planeAngle + Math.PI + (Math.random() - 0.5) * 1.3;
+      const spd = 65 + Math.random() * 120;
+      this.list.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        age: 0,
+        life: 0.42 + Math.random() * 0.28,
+        kind: 'oilDrop',
+        radius: 2.0 + Math.random() * 2.0,
+      });
+    }
+  }
 
   private readonly dispOut = { x: 0, y: 0, scale: 1 };
 
@@ -616,6 +737,29 @@ export class FxSystem {
           // Kinetic expanding shockwave ring
           this.list.push({ x: e.x, y: e.y, age: 0, life: e.big ? 0.65 : 0.35, kind: 'shockwave', radius: e.big ? 140 : 70 });
           if (e.big) {
+            // Eject intact recognizable aircraft chunks (wings, tail fins, canopy, cowling, struts)
+            for (let i = 0; i < 14; i++) {
+              const a = (i / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
+              const spd = 85 + Math.random() * 165;
+              const part = ALL_JET_PARTS[i % ALL_JET_PARTS.length];
+              this.list.push({
+                x: e.x + (Math.random() - 0.5) * 8,
+                y: e.y + (Math.random() - 0.5) * 8,
+                vx: Math.cos(a) * spd,
+                vy: Math.sin(a) * spd,
+                age: 0,
+                life: 1.15 + Math.random() * 0.65,
+                kind: 'jetPart',
+                part,
+                color: part === 'canopyGlass' ? '#7dd3fc' : part === 'engineCowling' ? '#1e293b' : part === 'strut' ? '#94a3b8' : '#334155',
+                accentColor: '#ff5500',
+                hot: i % 2 === 0,
+                flutter: 10 + Math.random() * 14,
+                radius: 5.5 + Math.random() * 5,
+                angle: Math.random() * Math.PI * 2,
+                vAngle: (Math.random() - 0.5) * 24,
+              });
+            }
             // Eject more tumbling fiery plane fuselage and wing wreckage
             for (let i = 0; i < 14; i++) {
               const a = (i / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.6;
@@ -678,6 +822,20 @@ export class FxSystem {
             vy: Math.sin(a) * spd,
           });
         }
+        // Broken & cracked-off aircraft structural parts on hit!
+        const meta = e.victim ? this.planeMeta[e.victim] : undefined;
+        const baseColor = meta ? meta.base : '#334155';
+        const wingColor = meta ? meta.wing : '#475569';
+        const accentColor = meta ? meta.accent : '#ffb703';
+        const ang = e.dirX !== undefined && e.dirY !== undefined
+          ? Math.atan2(e.dirY, e.dirX) + Math.PI
+          : (meta ? meta.angle : Math.random() * Math.PI * 2);
+        const spd = meta ? meta.speed : 180;
+        const dmgVal = e.dmg ?? 10;
+        if (!e.shielded && (e.victim || dmgVal >= 8)) {
+          this.spawnHitBreakage(e.x, e.y, ang, spd, baseColor, wingColor, accentColor, dmgVal, dmgVal >= 22);
+          if (e.victim) this.lastHitBurstAt[e.victim] = this.simTime;
+        }
         // Floating combat damage numbers with upward drift
         if (e.dmg && e.dmg >= 1) {
           const dmgVal = Math.round(e.dmg);
@@ -726,10 +884,11 @@ export class FxSystem {
         this.list.push({ x: e.x, y: e.y, age: 0, life, kind: e.kind });
       }
     }
-    if (this.list.length > 160) this.list.splice(0, this.list.length - 160);
+    if (this.list.length > 900) this.list.splice(0, this.list.length - 900);
   }
 
   update(dt: number, planes?: Plane[], clouds?: Cloud[], worldTime = 0, missiles?: Missile[], mapId?: MapId) {
+    this.simTime += dt;
     // 0) Update ground craters & directional hit arcs
     for (let i = 0; i < this.craters.length; i++) {
       this.craters[i].age += dt;
@@ -767,9 +926,21 @@ export class FxSystem {
       if (f.vx) f.x += f.vx * dt;
       if (f.vy) f.y += f.vy * dt;
       if (f.vAngle) f.angle = (f.angle ?? 0) + f.vAngle * dt;
-      if (f.kind === 'shrapnel') {
-        f.vx = (f.vx ?? 0) * 0.97;
-        f.vy = (f.vy ?? 0) * 0.97;
+      if (f.kind === 'shrapnel' || f.kind === 'jetPart' || f.kind === 'rivet' || f.kind === 'oilDrop') {
+        f.vx = (f.vx ?? 0) * (f.kind === 'jetPart' ? 0.965 : 0.97);
+        f.vy = (f.vy ?? 0) * (f.kind === 'jetPart' ? 0.965 : 0.97);
+      }
+      if (f.kind === 'jetPart' && f.hot && Math.random() < dt * 11 && this.list.length < 850) {
+        this.list.push({
+          x: f.x,
+          y: f.y,
+          vx: (Math.random() - 0.5) * 18,
+          vy: (Math.random() - 0.5) * 18,
+          age: 0,
+          life: 0.28 + Math.random() * 0.16,
+          kind: Math.random() < 0.4 ? 'fireEmber' : 'smokePuff',
+          radius: 3 + Math.random() * 2.5,
+        });
       }
       if (f.kind === 'groundSmoke') {
         f.vx = (f.vx ?? 0) * 0.95;
@@ -796,8 +967,102 @@ export class FxSystem {
     // Persistent engine exhaust trails
     if (planes) {
       for (const p of planes) {
-        if (!p.alive) continue;
+        if (!p.alive) {
+          this.prevHp[p.id] = p.hp;
+          continue;
+        }
         const st = PLANES[p.type];
+        const scheme = planeScheme(p.type);
+        const accent = p.team === 0 ? '#00b4d8' : p.team === 1 ? '#ff3b3b' : '#ffd23f';
+        this.planeMeta[p.id] = {
+          type: p.type,
+          angle: p.angle,
+          speed: p.speed,
+          base: scheme.base,
+          wing: scheme.wing,
+          accent,
+        };
+
+        // Detect HP drop directly (covers remote multiplayer clients & crash/zone hits too)
+        const prevHp = this.prevHp[p.id];
+        if (prevHp !== undefined && p.hp < prevHp - 0.5 && this.simTime - (this.lastHitBurstAt[p.id] ?? -99) > 0.04) {
+          const dmg = prevHp - p.hp;
+          this.spawnHitBreakage(p.x, p.y, p.angle, p.speed, scheme.base, scheme.wing, accent, dmg, dmg >= 22);
+          this.lastHitBurstAt[p.id] = this.simTime;
+        }
+        this.prevHp[p.id] = p.hp;
+
+        // Continuous while-flying cracked-off parts, rivets, oil & sparks when damaged
+        const frac = p.hp / st.hp;
+        if (frac < 0.72) {
+          const gStress = Math.abs(p.bank ?? 0) > 0.5 || p.afterburnerActive ? 1.55 : 1.0;
+          const interval = Math.max(0.085, (0.09 + frac * 0.34) / gStress);
+          const nextT = (this.shedTimers[p.id] ?? 0) + dt;
+          if (nextT >= interval) {
+            this.shedTimers[p.id] = 0;
+            const cosP = Math.cos(p.angle);
+            const sinP = Math.sin(p.angle);
+            const perpX = -sinP;
+            const perpY = cosP;
+            const pieceCount = frac < 0.28 ? 3 : frac < 0.48 ? 2 : 1;
+            for (let k = 0; k < pieceCount; k++) {
+              const part = ALL_JET_PARTS[Math.floor(Math.random() * ALL_JET_PARTS.length)];
+              const side = Math.random() > 0.5 ? 1 : -1;
+              const latSpd = (32 + Math.random() * 90) * side;
+              const backSpd = p.speed * (0.22 + Math.random() * 0.32);
+              const spawnOffLat = (Math.random() - 0.5) * st.radius * 1.4;
+              const color =
+                part === 'wingChunk' || part === 'aileron' ? scheme.wing :
+                part === 'canopyGlass' ? '#7dd3fc' :
+                part === 'engineCowling' ? '#1e293b' :
+                part === 'strut' ? '#94a3b8' :
+                scheme.base;
+              this.list.push({
+                x: p.x + perpX * spawnOffLat - cosP * st.radius * 0.3,
+                y: p.y + perpY * spawnOffLat - sinP * st.radius * 0.3,
+                vx: -cosP * backSpd + perpX * latSpd,
+                vy: -sinP * backSpd + perpY * latSpd,
+                age: 0,
+                life: 0.65 + Math.random() * 0.5,
+                kind: 'jetPart',
+                part,
+                color,
+                accentColor: Math.random() < 0.45 ? accent : undefined,
+                hot: frac < 0.42 && Math.random() < 0.5,
+                flutter: 10 + Math.random() * 14,
+                radius: 3.6 + Math.random() * 3.8,
+                angle: Math.random() * Math.PI * 2,
+                vAngle: (Math.random() - 0.5) * 24,
+              });
+            }
+            // Spraying rivets & leaking oil droplets
+            this.list.push({
+              x: p.x - cosP * st.radius * 0.4,
+              y: p.y - sinP * st.radius * 0.4,
+              vx: -cosP * (p.speed * 0.35 + 40) + (Math.random() - 0.5) * 90,
+              vy: -sinP * (p.speed * 0.35 + 40) + (Math.random() - 0.5) * 90,
+              age: 0,
+              life: 0.38 + Math.random() * 0.22,
+              kind: Math.random() < 0.5 ? 'oilDrop' : 'rivet',
+              radius: 1.8 + Math.random() * 1.6,
+            });
+            // Short-circuit electrical sparks snapping off damaged airframes
+            if (frac < 0.48) {
+              const sSide = Math.random() > 0.5 ? 1 : -1;
+              this.list.push({
+                x: p.x + perpX * sSide * (st.radius * 0.65),
+                y: p.y + perpY * sSide * (st.radius * 0.65),
+                vx: -cosP * 60 + perpX * sSide * 85,
+                vy: -sinP * 60 + perpY * sSide * 85,
+                age: 0,
+                life: 0.16 + Math.random() * 0.12,
+                kind: 'spark',
+              });
+            }
+          } else {
+            this.shedTimers[p.id] = nextT;
+          }
+        }
         const cosP = Math.cos(p.angle);
         const sinP = Math.sin(p.angle);
         this.list.push({
@@ -811,7 +1076,7 @@ export class FxSystem {
           radius: 2 + Math.random() * 1.6,
         });
       }
-      if (this.list.length > 700) this.list.splice(0, this.list.length - 700);
+      if (this.list.length > 900) this.list.splice(0, this.list.length - 900);
     }
     // World-space rocket exhaust plume + booster sparks (curves naturally with rocket trajectory)
     if (missiles && missiles.length > 0) {
@@ -841,7 +1106,7 @@ export class FxSystem {
           radius: 2.4 + Math.random() * 1.3,
         });
       }
-      if (this.list.length > 750) this.list.splice(0, this.list.length - 750);
+      if (this.list.length > 950) this.list.splice(0, this.list.length - 950);
     }
 
     // 3) Aircraft cloud interactions & smoke trails
@@ -855,8 +1120,102 @@ export class FxSystem {
       if (dropSmoke) this.smokeTimer = 0;
 
       for (const p of planes) {
-        if (!p.alive) continue;
+        if (!p.alive) {
+          this.prevHp[p.id] = p.hp;
+          continue;
+        }
         const st = PLANES[p.type];
+        const scheme = planeScheme(p.type);
+        const accent = p.team === 0 ? '#00b4d8' : p.team === 1 ? '#ff3b3b' : '#ffd23f';
+        this.planeMeta[p.id] = {
+          type: p.type,
+          angle: p.angle,
+          speed: p.speed,
+          base: scheme.base,
+          wing: scheme.wing,
+          accent,
+        };
+
+        // Detect HP drop directly (covers remote multiplayer clients & crash/zone hits too)
+        const prevHp = this.prevHp[p.id];
+        if (prevHp !== undefined && p.hp < prevHp - 0.5 && this.simTime - (this.lastHitBurstAt[p.id] ?? -99) > 0.04) {
+          const dmg = prevHp - p.hp;
+          this.spawnHitBreakage(p.x, p.y, p.angle, p.speed, scheme.base, scheme.wing, accent, dmg, dmg >= 22);
+          this.lastHitBurstAt[p.id] = this.simTime;
+        }
+        this.prevHp[p.id] = p.hp;
+
+        // Continuous while-flying cracked-off parts, rivets, oil & sparks when damaged
+        const frac = p.hp / st.hp;
+        if (frac < 0.72) {
+          const gStress = Math.abs(p.bank ?? 0) > 0.5 || p.afterburnerActive ? 1.55 : 1.0;
+          const interval = Math.max(0.085, (0.09 + frac * 0.34) / gStress);
+          const nextT = (this.shedTimers[p.id] ?? 0) + dt;
+          if (nextT >= interval) {
+            this.shedTimers[p.id] = 0;
+            const cosP = Math.cos(p.angle);
+            const sinP = Math.sin(p.angle);
+            const perpX = -sinP;
+            const perpY = cosP;
+            const pieceCount = frac < 0.28 ? 3 : frac < 0.48 ? 2 : 1;
+            for (let k = 0; k < pieceCount; k++) {
+              const part = ALL_JET_PARTS[Math.floor(Math.random() * ALL_JET_PARTS.length)];
+              const side = Math.random() > 0.5 ? 1 : -1;
+              const latSpd = (32 + Math.random() * 90) * side;
+              const backSpd = p.speed * (0.22 + Math.random() * 0.32);
+              const spawnOffLat = (Math.random() - 0.5) * st.radius * 1.4;
+              const color =
+                part === 'wingChunk' || part === 'aileron' ? scheme.wing :
+                part === 'canopyGlass' ? '#7dd3fc' :
+                part === 'engineCowling' ? '#1e293b' :
+                part === 'strut' ? '#94a3b8' :
+                scheme.base;
+              this.list.push({
+                x: p.x + perpX * spawnOffLat - cosP * st.radius * 0.3,
+                y: p.y + perpY * spawnOffLat - sinP * st.radius * 0.3,
+                vx: -cosP * backSpd + perpX * latSpd,
+                vy: -sinP * backSpd + perpY * latSpd,
+                age: 0,
+                life: 0.65 + Math.random() * 0.5,
+                kind: 'jetPart',
+                part,
+                color,
+                accentColor: Math.random() < 0.45 ? accent : undefined,
+                hot: frac < 0.42 && Math.random() < 0.5,
+                flutter: 10 + Math.random() * 14,
+                radius: 3.6 + Math.random() * 3.8,
+                angle: Math.random() * Math.PI * 2,
+                vAngle: (Math.random() - 0.5) * 24,
+              });
+            }
+            // Spraying rivets & leaking oil droplets
+            this.list.push({
+              x: p.x - cosP * st.radius * 0.4,
+              y: p.y - sinP * st.radius * 0.4,
+              vx: -cosP * (p.speed * 0.35 + 40) + (Math.random() - 0.5) * 90,
+              vy: -sinP * (p.speed * 0.35 + 40) + (Math.random() - 0.5) * 90,
+              age: 0,
+              life: 0.38 + Math.random() * 0.22,
+              kind: Math.random() < 0.5 ? 'oilDrop' : 'rivet',
+              radius: 1.8 + Math.random() * 1.6,
+            });
+            // Short-circuit electrical sparks snapping off damaged airframes
+            if (frac < 0.48) {
+              const sSide = Math.random() > 0.5 ? 1 : -1;
+              this.list.push({
+                x: p.x + perpX * sSide * (st.radius * 0.65),
+                y: p.y + perpY * sSide * (st.radius * 0.65),
+                vx: -cosP * 60 + perpX * sSide * 85,
+                vy: -sinP * 60 + perpY * sSide * 85,
+                age: 0,
+                life: 0.16 + Math.random() * 0.12,
+                kind: 'spark',
+              });
+            }
+          } else {
+            this.shedTimers[p.id] = nextT;
+          }
+        }
 
         // Eject spinning brass shell casings while firing
         if (dropSmoke && p.fireCd > st.fireInterval * 0.55) {
@@ -878,7 +1237,6 @@ export class FxSystem {
         }
 
         // Low-HP distress smoke trails
-        const frac = p.hp / st.hp;
         if (dropSmoke && frac < 0.5) {
           const behindX = p.x - Math.cos(p.angle) * st.radius;
           const behindY = p.y - Math.sin(p.angle) * st.radius;
@@ -1749,7 +2107,22 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
         }
         c.p.trail.setAlphaf(0.35);
       }
-      drawPlane(canvas, p.type, pose.x, pose.y, pose.angle, st.radius * ART_SCALE, planeColor(w, p, s.myId), thr, time, p.bank ?? 0, isHit);
+      const hpRatio = Math.max(0, p.hp / Math.max(1, PLANES[p.type].hp));
+      drawPlane(
+        canvas,
+        p.type,
+        pose.x,
+        pose.y,
+        pose.angle,
+        st.radius * ART_SCALE,
+        planeColor(w, p, s.myId),
+        thr,
+        time,
+        p.bank ?? 0,
+        isHit,
+        hpRatio,
+        idHash(p.id),
+      );
       // Engine exhaust smoke when at high throttle
       if (thr > 0.6) {
         const cosP = Math.cos(pose.angle);
@@ -1766,26 +2139,20 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
         c.p.fxSmoke.setAlphaf(1);
       }
 
-      // Damage decals when heavily damaged
-      const hpRatio = p.hp / Math.max(1, PLANES[p.type].hp);
-      if (hpRatio < 0.55) {
-        canvas.save();
-        canvas.translate(pose.x, pose.y);
-        canvas.rotate((pose.angle * 180) / Math.PI, 0, 0);
-        const sev = 1 - hpRatio / 0.55;
-        c.p.fxSmoke.setAlphaf(0.35 + sev * 0.4);
-        canvas.drawCircle(-0.2 * st.radius * 0.1, 0.15 * st.radius * 0.1, (0.35 + sev * 0.25) * st.radius * ART_SCALE * 0.5, c.p.fxSmoke);
-        canvas.drawCircle(0.35 * st.radius * 0.1, -0.2 * st.radius * 0.1, (0.28 + sev * 0.2) * st.radius * ART_SCALE * 0.45, c.p.fxSmoke);
-        canvas.drawCircle(-0.5 * st.radius * 0.1, -0.1 * st.radius * 0.1, (0.22 + sev * 0.15) * st.radius * ART_SCALE * 0.4, c.p.fxSmoke);
-        // Extra scorch marks & sparks
-        c.p.fx.setAlphaf(0.5 * sev);
-        for (let i = 0; i < 5; i++) {
-          const a = (i / 5) * Math.PI * 2 + sev * 1.3;
-          const r = (0.35 + sev * 0.4) * st.radius * ART_SCALE * 0.35;
-          canvas.drawCircle(Math.cos(a) * r, Math.sin(a) * r, (0.08 + sev * 0.12) * st.radius * ART_SCALE, c.p.fx);
-        }
+      // Intermittent ember glow & fuel leak streak when heavily damaged
+      if (hpRatio < 0.45) {
+        const sev = 1 - hpRatio / 0.45;
+        const cosP = Math.cos(pose.angle);
+        const sinP = Math.sin(pose.angle);
+        const sideSign = (idHash(p.id) & 1) === 0 ? 1 : -1;
+        const leakX = pose.x - sinP * sideSign * (st.radius * 0.75);
+        const leakY = pose.y + cosP * sideSign * (st.radius * 0.75);
+        c.p.cloudVapor.setAlphaf(0.24 * sev);
+        canvas.drawLine(leakX, leakY, leakX - cosP * (16 + sev * 18), leakY - sinP * (16 + sev * 18), c.p.sparkStreak);
+        c.p.cloudVapor.setAlphaf(0.88);
+        c.p.fx.setAlphaf(0.45 * sev);
+        canvas.drawCircle(leakX, leakY, 2.2 + sev * 2, c.p.fx);
         c.p.fx.setAlphaf(1);
-        canvas.restore();
       }
 
       // Supersonic Mach vapor shock cone during afterburner / dash / boost / overdrive
@@ -2114,6 +2481,66 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       const rad = 14 + t * (f.radius ?? 100);
       canvas.drawCircle(f.x, f.y, rad, c.p.shield);
       c.p.shield.setAlphaf(0.8);
+    } else if (f.kind === 'jetPart') {
+      const alpha = Math.max(0, 1 - t * 0.78);
+      const size = (f.radius ?? 6) * (1 - t * 0.25);
+      const flipY = 0.38 + 0.62 * Math.abs(Math.cos(f.age * (f.flutter ?? 12)));
+      const partPath =
+        f.part === 'wingChunk' ? c.partWingChunk :
+        f.part === 'aileron' ? c.partAileron :
+        f.part === 'tailFin' ? c.partTailFin :
+        f.part === 'hullPlate' ? c.partHullPlate :
+        f.part === 'canopyGlass' ? c.partCanopyGlass :
+        f.part === 'engineCowling' ? c.partCowling :
+        c.partStrut;
+
+      canvas.save();
+      canvas.translate(f.x, f.y);
+      canvas.rotate(((f.angle ?? 0) * 180) / Math.PI, 0, 0);
+      canvas.scale(size, size * flipY);
+
+      if (f.part === 'canopyGlass') {
+        c.p.partGlass.setAlphaf(alpha * 0.85);
+        canvas.drawPath(partPath, c.p.partGlass);
+        c.p.partGlassGlint.setAlphaf(alpha * 0.9);
+        canvas.drawLine(-0.4, -0.1, 0.4, -0.25, c.p.partGlassGlint);
+        c.p.partOutline.setAlphaf(alpha * 0.8);
+        canvas.drawPath(partPath, c.p.partOutline);
+      } else {
+        const partPaint = fillFor(f.color ?? '#334155');
+        partPaint.setAlphaf(alpha);
+        canvas.drawPath(partPath, partPaint);
+        partPaint.setAlphaf(1);
+
+        // Team / aircraft painted stripe on broken wing & tail chunks
+        if (f.accentColor) {
+          const accPaint = fillFor(f.accentColor);
+          accPaint.setAlphaf(alpha * 0.92);
+          canvas.drawRect(Skia.XYWHRect(-0.45, -0.14, 0.9, 0.28), accPaint);
+          accPaint.setAlphaf(1);
+        }
+
+        // Scorch spot on hot/broken engine & hull armor pieces
+        if (f.hot || f.part === 'engineCowling') {
+          c.p.partScorch.setAlphaf(alpha * 0.72);
+          canvas.drawCircle(-0.2, 0.05, 0.35, c.p.partScorch);
+        }
+        c.p.partOutline.setAlphaf(alpha * 0.95);
+        canvas.drawPath(partPath, c.p.partOutline);
+      }
+      canvas.restore();
+    } else if (f.kind === 'rivet') {
+      const alpha = Math.max(0, 1 - t);
+      c.p.partRivet.setAlphaf(alpha);
+      canvas.drawCircle(f.x, f.y, f.radius ?? 1.8, c.p.partRivet);
+      c.p.partRivet.setAlphaf(1);
+    } else if (f.kind === 'oilDrop') {
+      const alpha = Math.max(0, (1 - t) * 0.85);
+      c.p.partOil.setAlphaf(alpha);
+      const r = f.radius ?? 2.4;
+      canvas.drawLine(f.x - (f.vx ?? 0) * 0.025, f.y - (f.vy ?? 0) * 0.025, f.x, f.y, c.p.partOil);
+      canvas.drawCircle(f.x, f.y, r * (1 - t * 0.35), c.p.partOil);
+      c.p.partOil.setAlphaf(0.82);
     } else if (f.kind === 'shrapnel') {
       const alpha = Math.max(0, 1 - t * 0.8);
       const len = f.radius ?? 6;
