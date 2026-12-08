@@ -516,7 +516,7 @@ interface Fx {
   y: number;
   age: number;
   life: number;
-  kind: 'boom' | 'smallboom' | 'spark' | 'flare' | 'flak' | 'dash' | 'dmgText' | 'smokePuff' | 'fireEmber' | 'shockwave' | 'shrapnel' | 'casing' | 'cloak' | 'overdrive' | 'cloudVapor' | 'cloudMist' | 'cloudTrail' | 'groundShockwave' | 'groundFireball' | 'groundSmoke' | 'engineTrail' | 'jetPart' | 'rivet' | 'oilDrop' | 'woodLog' | 'treeBranch' | 'leafShard' | 'woodSplinter' | 'fireTongue' | 'waterGeyser';
+  kind: 'boom' | 'smallboom' | 'spark' | 'flare' | 'flak' | 'dash' | 'dmgText' | 'smokePuff' | 'fireEmber' | 'shockwave' | 'shrapnel' | 'casing' | 'cloak' | 'overdrive' | 'cloudVapor' | 'cloudMist' | 'cloudTrail' | 'groundShockwave' | 'groundFireball' | 'groundSmoke' | 'engineTrail' | 'missileSmoke' | 'jetPart' | 'rivet' | 'oilDrop' | 'woodLog' | 'treeBranch' | 'leafShard' | 'woodSplinter' | 'fireTongue' | 'waterGeyser';
   vx?: number;
   vy?: number;
   text?: string;
@@ -1293,10 +1293,10 @@ export class FxSystem {
           radius: 3 + Math.random() * 2.5,
         });
       }
-      if (f.kind === 'groundSmoke' || f.kind === 'smokePuff') {
+      if (f.kind === 'groundSmoke' || f.kind === 'smokePuff' || f.kind === 'missileSmoke') {
         f.vx = (f.vx ?? 0) * 0.95;
         f.vy = (f.vy ?? 0) * 0.95;
-        f.radius = (f.radius ?? 14) * (1 + dt * 1.15);
+        f.radius = (f.radius ?? 14) * (1 + dt * (f.kind === 'missileSmoke' ? 1.45 : 1.15));
       }
       if (f.kind === 'groundFireball') {
         f.vx = (f.vx ?? 0) * 0.92;
@@ -1439,32 +1439,34 @@ export class FxSystem {
       }
       if (this.list.length > 900) this.list.splice(0, this.list.length - 900);
     }
-    // World-space rocket exhaust plume + booster sparks (curves naturally with rocket trajectory)
+    // World-space rocket exhaust plume + billowing missile smoke trail (curves naturally with rocket trajectory)
     if (missiles && missiles.length > 0) {
       for (const mi of missiles) {
         const cosM = Math.cos(mi.angle);
         const sinM = Math.sin(mi.angle);
-        const tailX = mi.x - cosM * 11;
-        const tailY = mi.y - sinM * 11;
-        this.list.push({
-          x: tailX,
-          y: tailY,
-          vx: -cosM * 28 + (Math.random() - 0.5) * 18,
-          vy: -sinM * 28 + (Math.random() - 0.5) * 18,
-          age: 0,
-          life: 0.65 + Math.random() * 0.3,
-          kind: 'engineTrail',
-          radius: 2.8 + Math.random() * 1.4,
-        });
+        const tailX = mi.x - cosM * 14;
+        const tailY = mi.y - sinM * 14;
         this.list.push({
           x: tailX - cosM * 3,
           y: tailY - sinM * 3,
-          vx: -cosM * 70 + (Math.random() - 0.5) * 26,
-          vy: -sinM * 70 + (Math.random() - 0.5) * 26,
+          vx: -cosM * 26 + (Math.random() - 0.5) * 20,
+          vy: -sinM * 26 + (Math.random() - 0.5) * 20,
+          age: 0,
+          life: 0.72 + Math.random() * 0.34,
+          kind: 'missileSmoke',
+          radius: 5.0 + Math.random() * 2.6,
+          angle: Math.random() * Math.PI * 2,
+          vAngle: (Math.random() - 0.5) * 1.6,
+        });
+        this.list.push({
+          x: tailX - cosM * 4,
+          y: tailY - sinM * 4,
+          vx: -cosM * 78 + (Math.random() - 0.5) * 30,
+          vy: -sinM * 78 + (Math.random() - 0.5) * 30,
           age: 0,
           life: 0.14 + Math.random() * 0.1,
           kind: 'fireEmber',
-          radius: 2.4 + Math.random() * 1.3,
+          radius: 2.5 + Math.random() * 1.4,
         });
       }
       if (this.list.length > 950) this.list.splice(0, this.list.length - 950);
@@ -2104,7 +2106,23 @@ const tornadoSprites: {
   whirlLand: LoadedSprite | null;
   cloudCumulus: LoadedSprite | null;
   cloudWispy: LoadedSprite | null;
-} = { funnel: null, whirlOcean: null, whirlLand: null, cloudCumulus: null, cloudWispy: null };
+  missileBody: LoadedSprite | null;
+  missileFlame: LoadedSprite | null;
+  missileSmoke: LoadedSprite | null;
+  missileSmokePuff: LoadedSprite | null;
+  explosionBurst: LoadedSprite | null;
+} = {
+  funnel: null,
+  whirlOcean: null,
+  whirlLand: null,
+  cloudCumulus: null,
+  cloudWispy: null,
+  missileBody: null,
+  missileFlame: null,
+  missileSmoke: null,
+  missileSmokePuff: null,
+  explosionBurst: null,
+};
 
 async function loadSkiaSprite(mod: number): Promise<LoadedSprite | null> {
   try {
@@ -2127,6 +2145,33 @@ export function warmTornadoSprites(): void {
   loadSkiaSprite(require('../../assets/tornado_whirl_land.png')).then((s) => { tornadoSprites.whirlLand = s; });
   loadSkiaSprite(require('../../assets/cloud_cumulus.png')).then((s) => { tornadoSprites.cloudCumulus = s; });
   loadSkiaSprite(require('../../assets/cloud_wispy.png')).then((s) => { tornadoSprites.cloudWispy = s; });
+  loadSkiaSprite(require('../../assets/missile_body.png')).then((s) => { tornadoSprites.missileBody = s; });
+  loadSkiaSprite(require('../../assets/missile_flame.png')).then((s) => { tornadoSprites.missileFlame = s; });
+  loadSkiaSprite(require('../../assets/missile_smoke.png')).then((s) => { tornadoSprites.missileSmoke = s; });
+  loadSkiaSprite(require('../../assets/missile_smoke_puff.png')).then((s) => { tornadoSprites.missileSmokePuff = s; });
+  loadSkiaSprite(require('../../assets/explosion_burst.png')).then((s) => { tornadoSprites.explosionBurst = s; });
+}
+
+function drawSpriteBox(
+  canvas: SkCanvas,
+  sprite: LoadedSprite,
+  cx: number,
+  cy: number,
+  halfW: number,
+  halfH: number,
+  deg: number,
+  alpha: number,
+  p: SkPaint,
+) {
+  if (halfW <= 0.1 || halfH <= 0.1 || alpha <= 0.01) return;
+  p.setAlphaf(Math.min(1, alpha));
+  canvas.save();
+  canvas.translate(cx, cy);
+  if (deg !== 0) canvas.rotate(deg, 0, 0);
+  canvas.scale(halfW, halfH);
+  canvas.drawImageRect(sprite.img, sprite.src, UNIT_SPRITE_DST, p, true);
+  canvas.restore();
+  p.setAlphaf(1);
 }
 
 function drawCenteredSprite(
@@ -2681,27 +2726,41 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     canvas.drawPath(c.missileBody, c.p.missileShadow);
     canvas.restore();
 
-    // Sleek missile airframe, fins, warhead nose, and flickering rocket exhaust cone
+    // Sleek missile airframe, rocket exhaust flame jet, and trailing smoke plume
     canvas.save();
     canvas.translate(mx, my);
     canvas.rotate((mi.angle * 180) / Math.PI, 0, 0);
     canvas.scale(ms.scale, ms.scale);
 
-    // Dynamic flickering rocket motor exhaust torch & shock diamond
     const mFlicker = 0.88 + Math.sin(time * 55 + mi.id * 3) * 0.22;
-    const coneLen = 19 * mFlicker;
-    canvas.drawOval(Skia.XYWHRect(-9 - coneLen, -3.5, coneLen + 2, 7.0), ms.flameOuter);
-    canvas.drawOval(Skia.XYWHRect(-9 - coneLen * 0.58, -1.8, coneLen * 0.62, 3.6), ms.flameInner);
-    canvas.drawCircle(-13.5 - coneLen * 0.25, 0, 1.5, ms.flameInner);
 
-    // Dark outline / fuselage / fins / pointed warhead nose
-    canvas.drawPath(c.missileFins, ms.fins);
-    canvas.drawPath(c.missileBody, ms.body);
-    canvas.drawPath(c.missileNose, ms.nose);
+    if (tornadoSprites.missileSmoke) {
+      const smokeLen = 22 * (0.94 + Math.sin(time * 24 + mi.id) * 0.08);
+      drawSpriteBox(canvas, tornadoSprites.missileSmoke, -15 - smokeLen, 0, smokeLen, 9.5, 0, 0.86, c.p.tornadoSprite);
+    }
+
+    if (tornadoSprites.missileFlame) {
+      const flameHalfW = 14.5 * mFlicker;
+      const flameHalfH = 7.8 * (0.94 + Math.cos(time * 42 + mi.id) * 0.08);
+      drawSpriteBox(canvas, tornadoSprites.missileFlame, -11.5 - flameHalfW * 0.84, 0, flameHalfW, flameHalfH, 0, 0.96, c.p.tornadoSprite);
+    } else {
+      const coneLen = 19 * mFlicker;
+      canvas.drawOval(Skia.XYWHRect(-9 - coneLen, -3.5, coneLen + 2, 7.0), ms.flameOuter);
+      canvas.drawOval(Skia.XYWHRect(-9 - coneLen * 0.58, -1.8, coneLen * 0.62, 3.6), ms.flameInner);
+      canvas.drawCircle(-13.5 - coneLen * 0.25, 0, 1.5, ms.flameInner);
+    }
+
+    if (tornadoSprites.missileBody) {
+      drawSpriteBox(canvas, tornadoSprites.missileBody, 1.5, 0, 14.5, 5.2, 0, 1, c.p.tornadoSprite);
+    } else {
+      canvas.drawPath(c.missileFins, ms.fins);
+      canvas.drawPath(c.missileBody, ms.body);
+      canvas.drawPath(c.missileNose, ms.nose);
+    }
 
     // Active seeker lock pulse on nose tip when tracking a target
     if (mi.target && Math.sin(time * 22 + mi.id) > 0) {
-      canvas.drawCircle(13.5, 0, 1.6, ms.flameInner);
+      canvas.drawCircle(14.5, 0, 1.7, ms.flameInner);
     }
     canvas.restore();
   }
@@ -3213,6 +3272,14 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       c.p.trail.setAlphaf(alpha);
       canvas.drawCircle(f.x, f.y, (f.radius ?? 2) * (1 + t * 1.6), c.p.trail);
       c.p.trail.setAlphaf(0.35);
+    } else if (f.kind === 'missileSmoke') {
+      const rad = (f.radius ?? 6) * (0.95 + t * 1.75);
+      const alpha = Math.max(0, (1 - Math.pow(t, 1.2)) * 0.78);
+      if (tornadoSprites.missileSmokePuff) {
+        drawCenteredSprite(canvas, tornadoSprites.missileSmokePuff, f.x, f.y, rad * 1.35, ((f.angle ?? 0) * 180) / Math.PI, 1, alpha, c.p.tornadoSprite);
+      } else {
+        drawRadialCircle(canvas, f.x, f.y, rad, c.p.hdrSmokeCloud, alpha * 0.65);
+      }
     } else if (f.kind === 'flare') {
       // Bright decoy flares scattering behind the plane.
       for (let i = 0; i < 6; i++) {
@@ -3452,7 +3519,11 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       if (t < 0.42) {
         drawRadialCircle(canvas, f.x, f.y, rad, c.p.hdrLitSmoke, Math.max(0, (1 - t / 0.42) * 0.75));
       }
-      drawRadialCircle(canvas, f.x, f.y, rad * 1.05, c.p.hdrSmokeCloud, Math.max(0, (1 - t) * 0.62));
+      if (tornadoSprites.missileSmokePuff) {
+        drawCenteredSprite(canvas, tornadoSprites.missileSmokePuff, f.x, f.y, rad * 1.25, (f.x * 13 + t * 45) % 360, 1, Math.max(0, (1 - t) * 0.75), c.p.tornadoSprite);
+      } else {
+        drawRadialCircle(canvas, f.x, f.y, rad * 1.05, c.p.hdrSmokeCloud, Math.max(0, (1 - t) * 0.62));
+      }
     } else if (f.kind === 'fireEmber') {
       const alpha = Math.max(0, 1 - t);
       const r = (f.radius ?? 5) * (1 - t * 0.3);
@@ -3469,6 +3540,25 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       c.p.textShadow.setAlphaf(alpha * 0.7);
       canvas.drawText(f.text, f.x - tw / 2 + 1, f.y + 1, c.p.textShadow, font);
       canvas.drawText(f.text, f.x - tw / 2, f.y, pText, font);
+    } else if (tornadoSprites.explosionBurst) {
+      // Photographic mid-air shrapnel explosion burst + HDR glow flash & trailing soot collar
+      const big = f.kind === 'boom' ? 1 : 0.62;
+      const baseR = 36 * big;
+
+      drawRadialCircle(canvas, f.x, f.y, (baseR * 3.2 + t * 48) * big, c.p.hdrGlowHalo, Math.max(0, (1 - t * 0.9) * 0.85));
+      if (t < 0.2) {
+        const flashT = t / 0.2;
+        drawRadialCircle(canvas, f.x, f.y, baseR * (2.0 + flashT * 1.2), c.p.hdrFlash, (1 - flashT) * 0.92);
+      }
+      const burstR = (baseR * 1.15 + Math.pow(t, 0.55) * 62) * big;
+      const burstDeg = (Math.abs(f.x * 17 + f.y * 31) % 360) + t * 22;
+      const burstAlpha = Math.max(0, 1 - Math.pow(t, 1.35));
+      drawCenteredSprite(canvas, tornadoSprites.explosionBurst, f.x, f.y, burstR, burstDeg, 1, burstAlpha, c.p.tornadoSprite);
+
+      if (t > 0.32 && tornadoSprites.missileSmokePuff) {
+        const sAlpha = Math.max(0, (1 - t) * 0.55);
+        drawCenteredSprite(canvas, tornadoSprites.missileSmokePuff, f.x, f.y, (baseR * 1.1 + t * 34) * big, burstDeg * 0.5, -1, sAlpha, c.p.tornadoSprite);
+      }
     } else {
       // High-graphics volumetric radial-gradient fireball explosion
       const big = f.kind === 'boom' ? 1 : 0.55;
