@@ -214,13 +214,8 @@ export function getTerrain(mapId: MapId, arenaW: number, arenaH: number): Terrai
   const shoals: { x: number; y: number; rx: number; ry: number; angle: number }[] = [];
   let runway: TerrainRunway | null = null;
 
-  // Ocean: Sky Force Naval Fleet & Defense Platforms
+  // Ocean: Coastal Reef Shoals (moving CV-88 carrier & rigs are rendered dynamically)
   if (mapId === 'ocean') {
-    // Strategic floating naval defense platforms / supercarrier decks
-    platforms.push({ x: arenaW * 0.35, y: arenaH * 0.45, w: 320, h: 140, angle: -0.15, label: 'CV-88' });
-    platforms.push({ x: arenaW * 0.7, y: arenaH * 0.6, w: 260, h: 120, angle: 0.2, label: 'RIG-04' });
-    platforms.push({ x: arenaW * 0.5, y: arenaH * 0.25, w: 220, h: 100, angle: 0.05, label: 'HELIPAD' });
-
     // Turquoise shallow reef shoals and ocean atoll contours
     for (let i = 0; i < 9; i++) {
       shoals.push({
@@ -231,7 +226,7 @@ export function getTerrain(mapId: MapId, arenaW: number, arenaH: number): Terrai
         angle: rnd() * Math.PI,
       });
     }
-  } else if (mapId === 'farmland' || mapId === 'desert' || mapId === 'canyon' || mapId === 'night') {
+  } else {
     const crops: TerrainField['crop'][] = ['wheat', 'pasture', 'plowed', 'canola', 'fallow'];
     const cellSize = 260;
     const cols = Math.ceil(arenaW / cellSize);
@@ -250,8 +245,8 @@ export function getTerrain(mapId: MapId, arenaW: number, arenaH: number): Terrai
     }
   }
 
-  // 2. Airfield Runway (all land maps share the canonical Landing / Rearm Track)
-  if (mapId === 'farmland' || mapId === 'night') {
+  // 2. Airfield Runway (Farmland fixed base; Ocean carrier CV-88 is dynamic)
+  if (mapId === 'farmland') {
     runway = {
       x: arenaW * 0.5,
       y: arenaH * 0.65,
@@ -259,63 +254,51 @@ export function getTerrain(mapId: MapId, arenaW: number, arenaH: number): Terrai
       width: 72,
       angle: 0.05,
     };
-  } else if (mapId !== 'ocean') {
-    runway = {
-      x: arenaW * 0.5,
-      y: arenaH * 0.65,
-      length: 680,
-      width: 72,
-      angle: 0.04,
-    };
   }
 
-  // 3. Roads / Paths connecting sectors
-  const midY = arenaH * 0.42;
-  roads.push({ x1: 0, y1: midY, x2: arenaW, y2: midY, width: 18, kind: 'paved' });
-  const midX = arenaW * 0.52;
-  roads.push({ x1: midX, y1: 0, x2: midX, y2: arenaH, width: 14, kind: 'dirt' });
-  roads.push({ x1: arenaW * 0.2, y1: 0, x2: arenaW * 0.25, y2: arenaH, width: 10, kind: 'dirt' });
-  roads.push({ x1: arenaW * 0.75, y1: 0, x2: arenaW * 0.78, y2: arenaH, width: 10, kind: 'dirt' });
+  // 3. Roads & Trees (Farmland only; Ocean has open water + reefs)
+  if (mapId === 'farmland') {
+    const midY = arenaH * 0.42;
+    roads.push({ x1: 0, y1: midY, x2: arenaW, y2: midY, width: 18, kind: 'paved' });
+    const midX = arenaW * 0.52;
+    roads.push({ x1: midX, y1: 0, x2: midX, y2: arenaH, width: 14, kind: 'dirt' });
+    roads.push({ x1: arenaW * 0.2, y1: 0, x2: arenaW * 0.25, y2: arenaH, width: 10, kind: 'dirt' });
+    roads.push({ x1: arenaW * 0.75, y1: 0, x2: arenaW * 0.78, y2: arenaH, width: 10, kind: 'dirt' });
 
-  // 4. 2D Trees: Hedgerow lines along field boundaries and clustered forest groves
-  const isDesert = mapId === 'desert' || mapId === 'canyon';
-  const isArctic = mapId === 'arctic';
-  const treeType: TerrainTree['type'] = isDesert ? 'palm' : isArctic ? 'pine' : 'oak';
-
-  // Hedgerow trees along vertical roads/borders
-  for (let x = 120; x < arenaW - 100; x += 260) {
-    for (let y = 80; y < arenaH - 80; y += 45 + Math.floor(rnd() * 25)) {
-      if (rnd() > 0.3) {
-        trees.push({
-          x: x + (rnd() - 0.5) * 16,
-          y,
-          r: 12 + rnd() * 10,
-          shade: Math.floor(rnd() * 3),
-          type: treeType,
-        });
+    // Hedgerow trees along vertical roads/borders
+    for (let x = 120; x < arenaW - 100; x += 260) {
+      for (let y = 80; y < arenaH - 80; y += 45 + Math.floor(rnd() * 25)) {
+        if (rnd() > 0.3) {
+          trees.push({
+            x: x + (rnd() - 0.5) * 16,
+            y,
+            r: 12 + rnd() * 10,
+            shade: Math.floor(rnd() * 3),
+            type: 'oak',
+          });
+        }
       }
     }
-  }
 
-  // Clustered forest groves scattered across the countryside
-  const numGroves = Math.floor((arenaW * arenaH) / 180000);
-  for (let g = 0; g < numGroves; g++) {
-    const gx = 200 + rnd() * (arenaW - 400);
-    const gy = 200 + rnd() * (arenaH - 400);
-    // Don't place groves on the runway
-    if (runway && Math.hypot(gx - runway.x, gy - runway.y) < 420) continue;
+    // Clustered forest groves scattered across the countryside
+    const numGroves = Math.floor((arenaW * arenaH) / 180000);
+    for (let g = 0; g < numGroves; g++) {
+      const gx = 200 + rnd() * (arenaW - 400);
+      const gy = 200 + rnd() * (arenaH - 400);
+      if (runway && Math.hypot(gx - runway.x, gy - runway.y) < 420) continue;
 
-    const groveSize = 6 + Math.floor(rnd() * 9);
-    for (let i = 0; i < groveSize; i++) {
-      const angle = rnd() * Math.PI * 2;
-      const dist = rnd() * 65;
-      trees.push({
-        x: gx + Math.cos(angle) * dist,
-        y: gy + Math.sin(angle) * dist,
-        r: 14 + rnd() * 12,
-        shade: Math.floor(rnd() * 3),
-        type: treeType,
-      });
+      const groveSize = 6 + Math.floor(rnd() * 9);
+      for (let i = 0; i < groveSize; i++) {
+        const angle = rnd() * Math.PI * 2;
+        const dist = rnd() * 65;
+        trees.push({
+          x: gx + Math.cos(angle) * dist,
+          y: gy + Math.sin(angle) * dist,
+          r: 14 + rnd() * 12,
+          shade: Math.floor(rnd() * 3),
+          type: 'oak',
+        });
+      }
     }
   }
 
@@ -503,22 +486,8 @@ export function drawGroundTerrain(
     if (!visible(f.x + f.w / 2, f.y + f.h / 2, Math.max(f.w, f.h))) continue;
     const rect = Skia.XYWHRect(f.x, f.y, f.w, f.h);
 
-    if (mapId === 'desert' || mapId === 'canyon') {
-      // Warm sandy/clay patchwork
-      const sandPaint = f.crop === 'wheat' ? p.crops.wheat : p.crops.plowed;
-      sandPaint.setAlphaf(0.55);
-      canvas.drawRect(rect, sandPaint);
-      sandPaint.setAlphaf(1);
-    } else if (mapId === 'arctic') {
-      // Soft snow / tundra patch
-      const arcticPaint = p.crops.fallow;
-      arcticPaint.setAlphaf(0.3);
-      canvas.drawRect(rect, arcticPaint);
-      arcticPaint.setAlphaf(1);
-    } else {
-      // Farmland / countryside: rich agricultural crop quilt
-      canvas.drawRect(rect, p.crops[f.crop]);
-    }
+    // Farmland / countryside: rich agricultural crop quilt
+    canvas.drawRect(rect, p.crops[f.crop]);
 
     // Furrows / tractor lines
     if (f.furrowDir === 'h') {
@@ -604,16 +573,56 @@ export function drawGroundTerrain(
     canvas.drawText('24', -halfL + 34, 7, p.runwayLine, font);
     canvas.drawText('06', halfL - 60, 7, p.runwayLine, font);
 
-    // Night stealth airfield: glowing approach threshold lights & red end beacons
-    if (mapId === 'night') {
-      canvas.drawCircle(-halfL + 12, -halfW + 6, 4, p.runwayGreen);
-      canvas.drawCircle(-halfL + 12, halfW - 6, 4, p.runwayGreen);
-      canvas.drawCircle(halfL - 12, -halfW + 6, 4, p.runwayRed);
-      canvas.drawCircle(halfL - 12, halfW - 6, 4, p.runwayRed);
-    }
-
     canvas.restore();
   }
+}
+
+/** Draw the live moving CV-88 Supercarrier on the Ocean map with foaming ocean stern wake. */
+export function drawMovingCarrier(
+  canvas: SkCanvas,
+  rw: { x: number; y: number; length: number; width: number; angle: number },
+  time: number,
+) {
+  const p = getPaints();
+  const halfW = rw.length / 2;
+  const halfH = rw.width / 2;
+  canvas.save();
+  canvas.translate(rw.x, rw.y);
+  canvas.rotate((rw.angle * 180) / Math.PI, 0, 0);
+
+  // Foaming trailing sea wake behind the stern (-x)
+  for (let i = 0; i < 6; i++) {
+    const wave = Math.sin(time * 4 + i * 0.9) * 3;
+    const dist = halfW + 14 + i * 24;
+    p.shoalInner.setAlphaf(Math.max(0.05, 0.34 - i * 0.05));
+    canvas.drawOval(Skia.XYWHRect(-dist - 16, -halfH * (0.45 + i * 0.08) + wave, 34, rw.width * (0.45 + i * 0.08)), p.shoalInner);
+  }
+  p.shoalInner.setAlphaf(0.3);
+  canvas.drawRect(Skia.XYWHRect(-halfW - 10, -halfH - 6, rw.length + 20, rw.width + 12), p.shoalInner);
+  p.shoalInner.setAlphaf(0.28);
+
+  // Armored hull, drop shadow & dark flight deck
+  canvas.drawRect(Skia.XYWHRect(-halfW + 6, -halfH + 8, rw.length, rw.width), p.shadow);
+  canvas.drawRect(Skia.XYWHRect(-halfW, -halfH, rw.length, rw.width), p.platformHull);
+  canvas.drawRect(Skia.XYWHRect(-halfW + 5, -halfH + 5, rw.length - 10, rw.width - 10), p.platformDeck);
+  canvas.drawRect(Skia.XYWHRect(-halfW + 7, -halfH + 7, rw.length - 14, rw.width - 14), p.platformHazard);
+
+  // Angled flight deck centerline & arresting wires
+  for (let x = -halfW + 24; x < halfW - 55; x += 28) {
+    canvas.drawLine(x, 0, x + 16, 0, p.runwayLine);
+  }
+  for (let wIdx = 0; wIdx < 3; wIdx++) {
+    const wx = -halfW + 32 + wIdx * 14;
+    canvas.drawLine(wx, -halfH + 14, wx, halfH - 14, p.furrow);
+  }
+
+  // Carrier island control tower + spinning radar mast + CV-88 marking
+  canvas.drawRect(Skia.XYWHRect(-18, -halfH + 10, 50, 22), p.platformHull);
+  canvas.drawCircle(6, -halfH + 21, 5, p.runwayGreen);
+  canvas.drawCircle(halfW - 35, 0, 18, p.platformHazard);
+  const f = getRunwayFont();
+  canvas.drawText('CV-88', -halfW + 20, halfH - 14, p.platformHazard, f);
+  canvas.restore();
 }
 
 /**
@@ -625,12 +634,12 @@ export function drawTrees(
   canvas: SkCanvas,
   trees: TerrainTree[],
   visible: (x: number, y: number, pad: number) => boolean,
-  mapId: MapId,
+  _mapId: MapId,
   shatteredIds?: Set<number>,
 ) {
   const p = getPaints();
-  const isPalm = mapId === 'desert' || mapId === 'canyon' || mapId === 'ocean';
-  const isPine = mapId === 'arctic';
+  const isPalm = false;
+  const isPine = false;
 
   // Step 1: Deep ground shadows for all trees (drawn first so canopies overlap them)
   for (let i = 0; i < trees.length; i++) {

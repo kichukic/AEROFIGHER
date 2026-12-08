@@ -382,7 +382,7 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
               <View style={styles.btnRow}>
                 <View>
                   <Text style={styles.btnPrimaryText}>SOLO DOGFIGHT</Text>
-                  <Text style={styles.btnPrimarySub}>INSTANT SCRAMBLE • AI SQUADRONS • 9 MAPS</Text>
+                  <Text style={styles.btnPrimarySub}>INSTANT SCRAMBLE • AI SQUADRONS • 2 UNIQUE ZONES</Text>
                 </View>
                 <View style={styles.launchPill}>
                   <Text style={styles.btnPrimaryBadge}>SCRAMBLE ›</Text>

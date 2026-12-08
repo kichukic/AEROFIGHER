@@ -230,22 +230,15 @@ export const DIFFICULTY_OPTIONS: { value: BotDifficulty; label: string }[] = [
 export const DIFFICULTY_LABEL: Record<BotDifficulty, string> = { easy: 'Rookie', medium: 'Ace', hard: 'Veteran' };
 
 const MAP_ICONS: Record<MapId, string> = {
-  farmland: 'SEC 01',
-  ocean: 'SEC 02',
-  desert: 'SEC 03',
-  arctic: 'SEC 04',
-  canyon: 'SEC 05',
-  night: 'SEC 06',
-  mountain: 'SEC 07',
-  forest: 'SEC 08',
-  city: 'SEC 09',
+  farmland: 'LAND · VALLEY',
+  ocean: 'SEA · CARRIER',
 };
 
 export function MapPicker({ value, onChange }: { value: MapId; onChange: (m: MapId) => void }) {
   return (
     <View style={{ marginBottom: 10 }}>
       <Text style={styles.label}>Airspace</Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
         {MAP_IDS.map((id) => {
           const m = MAPS[id];
           const active = id === value;
@@ -254,17 +247,17 @@ export function MapPicker({ value, onChange }: { value: MapId; onChange: (m: Map
               key={id}
               onPress={() => onChange(id)}
               style={{
-                width: 92, padding: 6, borderRadius: 8, borderWidth: 2,
-                borderColor: active ? theme.accent : 'transparent', backgroundColor: m.palette.sky,
+                flex: 1, padding: 10, borderRadius: 10, borderWidth: 2,
+                borderColor: active ? theme.accent : 'rgba(255,255,255,0.16)', backgroundColor: m.palette.sky,
               }}
             >
-              <Text style={{ fontSize: 9, fontWeight: '900', color: active ? theme.accent : theme.cyan, marginBottom: 2 }}>{MAP_ICONS[id] ?? 'ZONE'}</Text>
-              <Text style={{ color: id === 'night' || id === 'canyon' ? '#fff' : '#111', fontWeight: '900', fontSize: 11 }}>{m.label}</Text>
+              <Text style={{ fontSize: 10, fontWeight: '900', color: active ? theme.accent : theme.cyan, marginBottom: 2 }}>{MAP_ICONS[id]}</Text>
+              <Text style={{ color: '#ffffff', fontWeight: '900', fontSize: 13 }}>{m.label}</Text>
             </Pressable>
           );
         })}
       </View>
-      <Text style={[styles.dim, { fontSize: 11, marginTop: 4 }]}>{MAPS[value].description}</Text>
+      <Text style={[styles.dim, { fontSize: 11, marginTop: 6 }]}>{MAPS[value].description}</Text>
     </View>
   );
 }

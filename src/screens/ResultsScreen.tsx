@@ -13,8 +13,8 @@ export function ResultsScreen() {
 
   const me = r ? r.planes.find((p) => p.id === r.myId) : undefined;
   const won = r ? (isTeamMode(r.mode) ? r.winnerTeam !== null && r.winnerTeam === me?.team : r.winner === r.myId) : false;
-  const xpEarned = r ? (me?.kills ?? 0) * 100 + (won ? 250 : 50) : 0;
-  const coinsEarned = r ? coinsForMatch(me?.kills ?? 0, won, xpEarned) : 0;
+  const xpEarned = r ? (me?.kills ?? 0) * 100 + (won ? 250 : 50) + (me?.structureBonus ?? 0) * 20 : 0;
+  const coinsEarned = r ? coinsForMatch(me?.kills ?? 0, won, xpEarned) + (me?.structureBonus ?? 0) : 0;
 
   useEffect(() => {
     if (!r || awardedRef.current) return;

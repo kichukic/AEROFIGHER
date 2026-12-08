@@ -11,6 +11,7 @@ import {
   Input,
   isTeamMode,
   MapId,
+  MapStructure,
   MatchConfig,
   Missile,
   Obstacle,
@@ -19,6 +20,7 @@ import {
   Plane,
   PlayerSlot,
   RunwayDef,
+  StructureKind,
   SupplyCrate,
   Weapon,
   World,
@@ -92,32 +94,99 @@ function isEnemy(w: World, ownerId: string, team: number, b: Plane): boolean {
   return true;
 }
 
-export function getRunway(config: MatchConfig): RunwayDef {
+export function getRunway(config: MatchConfig, time = 0): RunwayDef {
   if (config.map === 'ocean') {
+    const cx = config.arenaW * 0.48;
+    const cy = config.arenaH * 0.48;
+    const rx = 420;
+    const ry = 240;
+    const omega = 0.045;
+    const theta = time * omega;
+    const vx = -Math.sin(theta) * rx * omega;
+    const vy = Math.cos(theta) * ry * omega;
     return {
-      x: config.arenaW * 0.35,
-      y: config.arenaH * 0.45,
-      length: 320,
-      width: 110,
-      angle: -0.15,
-    };
-  }
-  if (config.map === 'farmland' || config.map === 'night') {
-    return {
-      x: config.arenaW * 0.5,
-      y: config.arenaH * 0.65,
-      length: 750,
-      width: 72,
-      angle: 0.05,
+      x: cx + Math.cos(theta) * rx,
+      y: cy + Math.sin(theta) * ry,
+      length: 340,
+      width: 112,
+      angle: Math.atan2(vy, vx),
     };
   }
   return {
     x: config.arenaW * 0.5,
     y: config.arenaH * 0.65,
-    length: 680,
+    length: 750,
     width: 72,
-    angle: 0.04,
+    angle: 0.05,
   };
+}
+
+export function getCarrierVelocity(config: MatchConfig, time = 0): { vx: number; vy: number } {
+  if (config.map !== 'ocean') return { vx: 0, vy: 0 };
+  const omega = 0.045;
+  const theta = time * omega;
+  return {
+    vx: -Math.sin(theta) * 420 * omega,
+    vy: Math.cos(theta) * 240 * omega,
+  };
+}
+
+export interface MapHazard {
+  id: number;
+  kind: 'thunderstorm' | 'cyclone';
+  x: number;
+  y: number;
+  r: number;
+  innerR: number;
+  vx: number;
+  vy: number;
+  charge: number; // 0..1 lightning build-up
+  striking: boolean;
+}
+
+/** Deterministic unique weather & wind zones per map (Farmland thunderstorms, Ocean cyclones). */
+export function getMapHazards(config: MatchConfig, time: number): MapHazard[] {
+  const { arenaW: W, arenaH: H, map } = config;
+  if (map === 'farmland') {
+    const t1 = time * 0.14;
+    const t2 = time * 0.11 + 2.4;
+    const x1 = W * 0.36 + Math.cos(t1) * 520;
+    const y1 = H * 0.34 + Math.sin(t1 * 1.3) * 280;
+    const x2 = W * 0.68 + Math.sin(t2) * 460;
+    const y2 = H * 0.62 + Math.cos(t2 * 1.2) * 260;
+    const c1 = (time % 4.2) / 4.2;
+    const c2 = ((time + 2.1) % 4.2) / 4.2;
+    return [
+      { id: 1, kind: 'thunderstorm', x: x1, y: y1, r: 195, innerR: 62, vx: -Math.sin(t1) * 70, vy: Math.cos(t1 * 1.3) * 48, charge: c1, striking: c1 > 0.93 },
+      { id: 2, kind: 'thunderstorm', x: x2, y: y2, r: 195, innerR: 62, vx: Math.cos(t2) * 58, vy: -Math.sin(t2 * 1.2) * 44, charge: c2, striking: c2 > 0.93 },
+    ];
+  }
+  // Ocean swirling typhoon cyclone rings (positioned in upper-west & lower-east sea lanes clear of patrol center)
+  const c1 = time * 0.09;
+  const c2 = time * 0.08 + 3.1;
+  return [
+    { id: 1, kind: 'cyclone', x: W * 0.28 + Math.cos(c1) * 240, y: H * 0.25 + Math.sin(c1) * 180, r: 225, innerR: 55, vx: 1, vy: 0, charge: (time * 0.4) % 1, striking: false },
+    { id: 2, kind: 'cyclone', x: W * 0.72 + Math.sin(c2) * 240, y: H * 0.75 + Math.cos(c2) * 180, r: 225, innerR: 55, vx: -1, vy: 0, charge: ((time + 1.2) * 0.4) % 1, striking: false },
+  ];
+}
+
+function createStructures(config: MatchConfig): MapStructure[] {
+  const { arenaW: W, arenaH: H, map } = config;
+  if (map === 'farmland') {
+    return [
+      { id: 1, kind: 'aa_bunker', x: W * 0.22, y: H * 0.28, r: 28, hp: 70, maxHp: 70, fireCd: 1.8, respawnAt: 0 },
+      { id: 2, kind: 'aa_bunker', x: W * 0.78, y: H * 0.28, r: 28, hp: 70, maxHp: 70, fireCd: 2.4, respawnAt: 0 },
+      { id: 3, kind: 'fuel_silo', x: W * 0.24, y: H * 0.74, r: 26, hp: 55, maxHp: 55, fireCd: 0, respawnAt: 0 },
+      { id: 4, kind: 'fuel_silo', x: W * 0.76, y: H * 0.74, r: 26, hp: 55, maxHp: 55, fireCd: 0, respawnAt: 0 },
+      { id: 5, kind: 'radar_tower', x: W * 0.5, y: H * 0.23, r: 28, hp: 65, maxHp: 65, fireCd: 0, respawnAt: 0 },
+    ];
+  }
+  return [
+    { id: 1, kind: 'oil_rig', x: W * 0.18, y: H * 0.28, r: 38, hp: 90, maxHp: 90, fireCd: 0, respawnAt: 0 },
+    { id: 2, kind: 'oil_rig', x: W * 0.82, y: H * 0.72, r: 38, hp: 90, maxHp: 90, fireCd: 0, respawnAt: 0 },
+    { id: 3, kind: 'cruiser_sam', x: W * 0.24, y: H * 0.78, r: 34, hp: 85, maxHp: 85, fireCd: 2.2, respawnAt: 0, vx: 28, vy: 0, angle: 0 },
+    { id: 4, kind: 'cruiser_sam', x: W * 0.76, y: H * 0.22, r: 34, hp: 85, maxHp: 85, fireCd: 2.8, respawnAt: 0, vx: -28, vy: 0, angle: Math.PI },
+  ];
 }
 
 export function isOnRunway(pt: { x: number; y: number }, rw: RunwayDef, pad = 0): boolean {
@@ -205,6 +274,7 @@ export function createWorld(config: MatchConfig, slots: PlayerSlot[], seed = 123
     obstacles: map.obstacles
       .filter((o: Obstacle) => !isOnRunway(o, rw, o.r + 36))
       .map((o: Obstacle, i: number) => ({ ...o, hp: 60, maxHp: 60, vx: (i % 3 === 0) ? 25 : 0, vy: (i % 3 === 1) ? 20 : 0 })),
+    structures: createStructures(config),
     clouds: createClouds(config),
     birds: createBirds(config, seed),
     nextId: 1,
@@ -416,7 +486,7 @@ function damage(w: World, victim: Plane, amount: number, killerId: string | null
   return applied;
 }
 
-/** Speed multiplier from boost / dash / flag carrying / bird-strike slowdown. */
+/** Speed multiplier from boost / dash / flag carrying / weather tailwinds & cyclones. */
 export function speedMult(w: World, p: Plane): number {
   let m = 1;
   if (p.afterburnerActive) m *= AFTERBURNER_MULT;
@@ -426,6 +496,13 @@ export function speedMult(w: World, p: Plane): number {
   if (w.flags.some((f) => f.carrier === p.id)) m *= CARRIER_SPEED_MULT;
   if (w.time < (p.birdSlowUntil ?? 0)) m *= 0.58;
   if (w.time < (p.critSpeedUntil ?? 0)) m *= 0.7;
+  // Weather speed zones (thunderstorm tailwinds on farmland, typhoon slingshots on ocean)
+  for (const h of getMapHazards(w.config, w.time)) {
+    if (dist2(p.x, p.y, h.x, h.y) <= h.r * h.r) {
+      m *= h.kind === 'cyclone' ? 1.34 : 1.26;
+      break;
+    }
+  }
   if (w.time < (p.stunUntil ?? 0)) m = 0;
   return m;
 }
@@ -590,18 +667,19 @@ function stepPlane(w: World, p: Plane, input: Input, dt: number): void {
   // Landing Track Rearm & Repair mechanic: fly onto the runway and release stick (or hold throttle < 0.55).
   // Grants +2 missiles per second (+1 every 0.5s up to 10) AND revives HP smoothly (+20%/s), kept immediately if you take off early.
   // You remain shootable by enemies (at reduced REARM_DAMAGE_MULT damage) and can still fire back; pushing stick >= 0.55 aborts immediately.
-  const rw = getRunway(w.config);
+  const rw = getRunway(w.config, w.time);
   const onTrack = isOnRunway(p, rw, 12);
   const wantsLand = input.aim === null || input.throttle < 0.55;
   const needsService = p.missiles < REARM_MISSILES || p.hp < stats.hp;
   if (onTrack && wantsLand && needsService && canStunFly && !p.isBot) {
+    const carrierVel = getCarrierVelocity(w.config, w.time);
     p.landing = true;
     p.afterburnerActive = false;
     p.speed = Math.max(12, p.speed - stats.accel * 2.5 * dt);
     const cosR = Math.cos(p.angle);
     const sinR = Math.sin(p.angle);
-    p.vx = cosR * p.speed;
-    p.vy = sinR * p.speed;
+    p.vx = cosR * p.speed + carrierVel.vx;
+    p.vy = sinR * p.speed + carrierVel.vy;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     p.bank = (p.bank ?? 0) * Math.max(0, 1 - dt * 10);
@@ -977,6 +1055,19 @@ function stepProjectiles(w: World, dt: number): void {
         break;
       }
     }
+    // Player/bot shots hitting destructible map installations (bunkers, silos, radar, rigs, cruisers)
+    if (!hit && b.owner !== 'env' && w.structures?.length) {
+      for (const st of w.structures) {
+        if (st.hp <= 0) continue;
+        if (dist2(b.x, b.y, st.x, st.y) <= (st.r + 4) * (st.r + 4)) {
+          st.hp -= b.dmg;
+          w.events.push({ t: 'hit', x: b.x, y: b.y, dmg: b.dmg, attacker: b.owner });
+          if (st.hp <= 0) destroyStructure(w, st, b.owner);
+          hit = true;
+          break;
+        }
+      }
+    }
     if (!hit && w.birds?.length) {
       for (const bird of w.birds) {
         const r = bird.size * 0.6;
@@ -1096,6 +1187,20 @@ function stepProjectiles(w: World, dt: number): void {
         w.events.push({ t: 'explode', x: m.x, y: m.y, big: false });
         hit = true;
         break;
+      }
+    }
+    // Guided rockets slamming into map installations (bunkers, silos, rigs, cruisers)
+    if (!hit && m.owner !== 'env' && w.structures?.length) {
+      for (const st of w.structures) {
+        if (st.hp <= 0) continue;
+        if (dist2(m.x, m.y, st.x, st.y) <= (st.r + 8) * (st.r + 8)) {
+          st.hp -= MISSILE_DAMAGE * 1.4;
+          w.events.push({ t: 'hit', x: m.x, y: m.y, dmg: Math.round(MISSILE_DAMAGE * 1.4), attacker: m.owner });
+          w.events.push({ t: 'explode', x: m.x, y: m.y, big: true, ground: true });
+          if (st.hp <= 0) destroyStructure(w, st, m.owner);
+          hit = true;
+          break;
+        }
       }
     }
     if (!hit) keptM.push(m);
@@ -1441,13 +1546,191 @@ function stepBirds(w: World, dt: number): void {
   }
 }
 
+function destroyStructure(w: World, st: MapStructure, attackerId: string | null): void {
+  st.hp = 0;
+  st.respawnAt = w.time + 32;
+  w.events.push({ t: 'explode', x: st.x, y: st.y, big: true, ground: true });
+
+  const lootMap: Record<StructureKind, PickupKind> = {
+    aa_bunker: 'repair',
+    fuel_silo: 'boost',
+    radar_tower: 'shield',
+    oil_rig: 'weapon',
+    cruiser_sam: 'missiles',
+  };
+  if (w.pickups.length < MAX_PICKUPS + 4) {
+    w.pickups.push({ id: w.nextId++, kind: lootMap[st.kind], x: st.x, y: st.y });
+  }
+
+  const attacker = attackerId ? w.planes.find((p) => p.id === attackerId) : undefined;
+  const coinReward = st.kind === 'oil_rig' || st.kind === 'cruiser_sam' ? 5 : st.kind === 'aa_bunker' ? 3 : 4;
+  const titleMap: Record<StructureKind, string> = {
+    aa_bunker: 'BUNKER BUSTED!',
+    fuel_silo: 'SILO CHAIN BLAST!',
+    radar_tower: 'RADAR KNOCKED OUT!',
+    oil_rig: 'OIL RIG DESTROYED!',
+    cruiser_sam: 'CRUISER SUNK!',
+  };
+  if (attacker) {
+    attacker.structureBonus = (attacker.structureBonus ?? 0) + coinReward;
+    w.events.push({
+      t: 'accolade',
+      id: attacker.id,
+      title: titleMap[st.kind],
+      subtitle: `+${coinReward} Coins · ${lootMap[st.kind].toUpperCase()} Drop`,
+      color: '#ffd23f',
+    });
+  }
+
+  // Chain-reaction blast for fuel silos and oil rigs
+  if (st.kind === 'fuel_silo' || st.kind === 'oil_rig') {
+    const blastR = st.kind === 'fuel_silo' ? 230 : 210;
+    for (const p of w.planes) {
+      if (!p.alive) continue;
+      if (dist2(p.x, p.y, st.x, st.y) <= blastR * blastR) {
+        damage(w, p, 24, attackerId, 'crash');
+        w.events.push({ t: 'hit', x: p.x, y: p.y, dmg: 24, victim: p.id, attacker: attackerId ?? undefined });
+      }
+    }
+    if (w.structures) {
+      for (const other of w.structures) {
+        if (other !== st && other.hp > 0 && dist2(other.x, other.y, st.x, st.y) <= blastR * blastR) {
+          other.hp -= 60;
+          if (other.hp <= 0) destroyStructure(w, other, attackerId);
+        }
+      }
+    }
+  } else if (st.kind === 'radar_tower') {
+    // Radar tower collapse emits a localized EMP shockwave
+    for (const p of w.planes) {
+      if (!p.alive || p.id === attackerId) continue;
+      if (dist2(p.x, p.y, st.x, st.y) <= 260 * 260) {
+        p.stunUntil = Math.max(p.stunUntil ?? 0, w.time + 1.3);
+      }
+    }
+  }
+}
+
+function stepStructures(w: World, dt: number): void {
+  if (!w.structures?.length) return;
+  const { arenaW } = w.config;
+  for (const st of w.structures) {
+    if (st.hp <= 0) {
+      if (w.time >= st.respawnAt) {
+        st.hp = st.maxHp;
+        st.fireCd = 2.0;
+      }
+      continue;
+    }
+
+    // Patrol cruising for warships
+    if (st.vx || st.vy) {
+      st.x += (st.vx ?? 0) * dt;
+      st.y += (st.vy ?? 0) * dt;
+      if (st.x < arenaW * 0.14) { st.x = arenaW * 0.14; st.vx = Math.abs(st.vx ?? 28); }
+      else if (st.x > arenaW * 0.86) { st.x = arenaW * 0.86; st.vx = -Math.abs(st.vx ?? 28); }
+      st.angle = Math.atan2(st.vy ?? 0, st.vx ?? 1);
+    }
+
+    // AA Bunker & Cruiser defense fire (dodgeable slow flak / warning SAM)
+    if (st.kind === 'aa_bunker' || st.kind === 'cruiser_sam') {
+      st.fireCd -= dt;
+      if (st.fireCd <= 0) {
+        let nearest: Plane | null = null;
+        let bestD2 = st.kind === 'cruiser_sam' ? 620 * 620 : 600 * 600;
+        for (const p of w.planes) {
+          if (!p.alive || p.inCloud || w.time < p.flareUntil || w.time < p.spawnProtectUntil) continue;
+          const d2 = dist2(p.x, p.y, st.x, st.y);
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            nearest = p;
+          }
+        }
+        if (nearest) {
+          const aim = Math.atan2(nearest.y - st.y, nearest.x - st.x);
+          st.angle = aim;
+          if (st.kind === 'cruiser_sam') {
+            st.fireCd = 3.6;
+            w.missiles.push({
+              id: w.nextId++,
+              owner: 'env',
+              team: -2,
+              x: st.x + Math.cos(aim) * (st.r + 6),
+              y: st.y + Math.sin(aim) * (st.r + 6),
+              angle: aim,
+              speed: 300,
+              target: nearest.id,
+              life: 2.2,
+            });
+          } else {
+            st.fireCd = 2.6;
+            for (const off of [-0.08, 0.08]) {
+              const a = aim + off;
+              w.bullets.push({
+                id: w.nextId++,
+                owner: 'env',
+                team: -2,
+                x: st.x + Math.cos(a) * (st.r + 4),
+                y: st.y + Math.sin(a) * (st.r + 4),
+                vx: Math.cos(a) * 310,
+                vy: Math.sin(a) * 310,
+                life: 1.6,
+                dmg: 6,
+                flak: true,
+              });
+            }
+          }
+        } else {
+          st.fireCd = 0.6;
+        }
+      }
+    }
+  }
+}
+
+function stepHazards(w: World, dt: number): void {
+  const hazards = getMapHazards(w.config, w.time);
+  for (const h of hazards) {
+    for (const p of w.planes) {
+      if (!p.alive || p.landing) continue;
+      const dx = p.x - h.x;
+      const dy = p.y - h.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > h.r * h.r) continue;
+      const d = Math.max(1, Math.sqrt(d2));
+
+      if (h.kind === 'cyclone') {
+        // Tangential ocean cyclone slingshot force pushing jet along the spiral rim
+        const swirlDir = h.vx >= 0 ? 1 : -1;
+        const tanX = (-dy / d) * swirlDir;
+        const tanY = (dx / d) * swirlDir;
+        const strength = (1 - Math.abs(d - h.r * 0.55) / h.r) * 185;
+        p.x += tanX * Math.max(40, strength) * dt;
+        p.y += tanY * Math.max(40, strength) * dt;
+      } else {
+        // Farmland thunderstorm tailwind push
+        p.x += h.vx * 0.45 * dt;
+        p.y += h.vy * 0.45 * dt;
+        // Tight inner eye lightning strike zap (telegraphed by buildup ring)
+        if (h.striking && d <= h.innerR && w.time >= p.shieldUntil && w.time >= p.spawnProtectUntil && (w.tick % 6 === 0)) {
+          damage(w, p, 5, null, 'zone');
+          p.stunUntil = Math.max(p.stunUntil ?? 0, w.time + 0.55);
+          w.events.push({ t: 'hit', x: p.x, y: p.y, dmg: 5, victim: p.id });
+        }
+      }
+    }
+  }
+}
+
 /** Advance the world by one fixed tick. Mutates `w` in place. */
 export function step(w: World, inputs: Record<string, Input | undefined>, dt = DT): void {
   if (w.ended) return;
   w.tick++;
   w.time += dt;
   for (const p of w.planes) stepPlane(w, p, inputs[p.id] ?? IDLE_INPUT, dt);
+  stepHazards(w, dt);
   stepObstacles(w, dt);
+  stepStructures(w, dt);
   stepKingOfHill(w, dt);
   stepEscort(w, dt);
   stepRamming(w, dt);

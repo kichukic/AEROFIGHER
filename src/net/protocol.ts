@@ -1,4 +1,4 @@
-import { AirDropPerk, GameEvent, Input, MatchConfig, PickupKind, PlaneType, PlayerSlot, World } from '../sim/types';
+import { AirDropPerk, GameEvent, Input, MatchConfig, PickupKind, PlaneType, PlayerSlot, StructureKind, World } from '../sim/types';
 
 // v3: stealth/gunship planes, mountain/forest/city maps.
 export const PROTOCOL_VERSION = 3;
@@ -52,6 +52,8 @@ export type HostMsg =
 export type SnapPlane = [string, number, number, number, number, number, number, number, number, number, number, number];
 // Flag: [team, x, y, carrierId | null, droppedAt | null]
 export type SnapFlag = [number, number, number, string | null, number | null];
+// Structure: [id, kind, x, y, hp, angle]
+export type SnapStructure = [number, StructureKind, number, number, number, number];
 export interface Snapshot {
   k: number; // tick
   tm: number; // world time
@@ -62,6 +64,7 @@ export interface Snapshot {
   K: [number, PickupKind, number, number][]; // id, kind, x, y
   C?: [number, AirDropPerk, number, number, number][]; // id, perk, x, y, descentY
   F?: SnapFlag[];
+  S?: SnapStructure[];
   end?: { w: string | null; wt: number | null };
 }
 
@@ -89,6 +92,7 @@ export function encodeSnapshot(w: World): Snapshot {
     M: w.missiles.map((m) => [m.id, r1(m.x), r1(m.y), r3(m.angle)]),
     K: w.pickups.map((k) => [k.id, k.kind, r1(k.x), r1(k.y)]),
     C: w.crates?.length ? w.crates.map((c) => [c.id, c.perk, r1(c.x), r1(c.y), r1(c.descentY)]) : undefined,
+    S: w.structures?.length ? w.structures.map((st) => [st.id, st.kind, r1(st.x), r1(st.y), Math.max(0, Math.ceil(st.hp)), r3(st.angle ?? 0)]) : undefined,
     end: w.ended ? { w: w.winner, wt: w.winnerTeam } : undefined,
   };
 }
@@ -149,6 +153,13 @@ export function applySnapshot(w: World, s: Snapshot): void {
       const f = w.flags.find((g) => g.team === team);
       if (!f) continue;
       f.x = x; f.y = y; f.carrier = carrier; f.droppedAt = droppedAt;
+    }
+  }
+  if (s.S && w.structures) {
+    for (const [id, , x, y, hp, angle] of s.S) {
+      const st = w.structures.find((q) => q.id === id);
+      if (!st) continue;
+      st.x = x; st.y = y; st.hp = hp; st.angle = angle;
     }
   }
   if (s.end) {

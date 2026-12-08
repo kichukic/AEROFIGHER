@@ -1,7 +1,7 @@
 /// <reference types="jest" />
-import { configFor, createClouds, createWorld, findAutoFireTarget, findLockTarget, getRunway, REARM_DAMAGE_MULT, REARM_MISSILES, step, DT, FLAG_RETURN_TIME } from '../world';
+import { configFor, createClouds, createWorld, findAutoFireTarget, findLockTarget, getMapHazards, getRunway, REARM_DAMAGE_MULT, REARM_MISSILES, speedMult, step, DT, FLAG_RETURN_TIME } from '../world';
 import { botInput } from '../bots';
-import { IDLE_INPUT, Input, MapId, PlayerSlot, World } from '../types';
+import { IDLE_INPUT, Input, PlayerSlot, World } from '../types';
 import { PLANES, SPECIALS } from '../planes';
 import { MAP_IDS, MAPS } from '../maps';
 import { applySnapshot, encodeSnapshot } from '../../net/protocol';
@@ -86,19 +86,53 @@ describe('special abilities', () => {
 });
 
 describe('maps', () => {
-  test('every map builds and spawns planes outside rocks', () => {
+  test('only 2 unique maps exist (farmland and ocean) and every map builds cleanly', () => {
+    expect(MAP_IDS).toEqual(['farmland', 'ocean']);
     for (const id of MAP_IDS) {
       const slots: PlayerSlot[] = Array.from({ length: 8 }, (_, i) => ({ id: 'p' + i, name: 'P', team: i % 2, type: 'fighter', isBot: true }));
       const w = createWorld(configFor('tdm', id), slots, 3);
       expect(w.config.arenaW).toBe(MAPS[id].w);
+      expect((w.structures ?? []).length).toBeGreaterThanOrEqual(4);
       for (const p of w.planes) {
         for (const o of w.obstacles) expect(Math.hypot(p.x - o.x, p.y - o.y)).toBeGreaterThan(o.r);
       }
     }
   });
 
+  test('unique map features: fuel silo chain blast drops pickup + bonus coins, moving ocean carrier carries jet, weather boosts speed', () => {
+    const wf = createWorld(configFor('ffa', 'farmland'), two('fighter', 'fighter'));
+    park(wf);
+    const silo = wf.structures!.find((s) => s.kind === 'fuel_silo')!;
+    const a = wf.planes[0];
+    silo.hp = 1;
+    a.x = silo.x - 80;
+    a.y = silo.y;
+    a.angle = 0;
+    const startPickups = wf.pickups.length;
+    step(wf, { a: go({ aim: 0, fire: true }) });
+    for (let i = 0; i < 6 && wf.pickups.length <= startPickups && wf.time >= a.boostUntil; i++) step(wf, {});
+    expect(silo.hp).toBe(0);
+    expect(wf.pickups.length > startPickups || a.boostUntil > wf.time).toBe(true);
+    expect(a.structureBonus ?? 0).toBeGreaterThan(0);
+
+    const storm = getMapHazards(wf.config, wf.time)[0];
+    a.x = storm.x;
+    a.y = storm.y;
+    expect(speedMult(wf, a)).toBeGreaterThan(1.2);
+
+    const wo = createWorld(configFor('ffa', 'ocean'), two('fighter', 'fighter'));
+    const rw0 = getRunway(wo.config, 0);
+    const rwLater = getRunway(wo.config, 15);
+    expect(Math.hypot(rwLater.x - rw0.x, rwLater.y - rw0.y)).toBeGreaterThan(100);
+
+    const cyc = getMapHazards(wo.config, wo.time)[0];
+    wo.planes[0].x = cyc.x + cyc.innerR + 20;
+    wo.planes[0].y = cyc.y;
+    expect(speedMult(wo, wo.planes[0])).toBeGreaterThan(1.3);
+  });
+
   test('flying into a rock bounces and damages the plane', () => {
-    const w = createWorld(configFor('ffa', 'desert'), two());
+    const w = createWorld(configFor('ffa', 'farmland'), two());
     park(w);
     w.obstacles = [{ x: 1600, y: 1100, r: 150 }];
     const rock = w.obstacles[0];
@@ -111,7 +145,7 @@ describe('maps', () => {
   });
 
   test('bullets are stopped by rocks', () => {
-    const w = createWorld(configFor('ffa', 'desert'), two());
+    const w = createWorld(configFor('ffa', 'farmland'), two());
     w.obstacles = [{ x: 1600, y: 1100, r: 150 }];
     const rock = w.obstacles[0];
     const [a, b] = w.planes;
@@ -193,7 +227,7 @@ describe('capture the flag', () => {
 
   test('bots score captures in a CTF match', () => {
     const slots: PlayerSlot[] = Array.from({ length: 6 }, (_, i) => ({ id: 'bot' + i, name: 'B', team: i % 2, type: (['fighter', 'interceptor', 'bomber'] as const)[i % 3], isBot: true }));
-    const w = createWorld(configFor('ctf', 'canyon', { captureLimit: 99 }), slots, 11);
+    const w = createWorld(configFor('ctf', 'ocean', { captureLimit: 99 }), slots, 11);
     for (let i = 0; i < 30 * 240; i++) {
       const inputs: Record<string, Input> = {};
       for (const p of w.planes) inputs[p.id] = botInput(w, p);
@@ -230,8 +264,7 @@ describe('tactical clouds', () => {
   });
 
   test('createClouds generates restrained number of clouds (between 2 and 5)', () => {
-    const maps: MapId[] = ['farmland', 'ocean', 'desert', 'arctic', 'canyon', 'night'];
-    for (const m of maps) {
+    for (const m of MAP_IDS) {
       const clouds = createClouds(configFor('ffa', m));
       expect(clouds.length).toBeGreaterThanOrEqual(2);
       expect(clouds.length).toBeLessThanOrEqual(5);
@@ -502,9 +535,11 @@ describe('landing track missile refill', () => {
     for (let i = 0; i < 15; i++) step(wLand, { a: go({ aim: null, throttle: 0.3 }) });
     bL.x = aL.x + 120;
     bL.y = aL.y;
-    const hpLandBefore = aL.hp;
-    for (let i = 0; i < 12; i++) step(wLand, { a: go({ aim: null, throttle: 0.3 }), b: go({ aim: Math.PI, fire: true }) });
-    const landedLoss = hpLandBefore - aL.hp;
+    const landedHits: number[] = [];
+    for (let i = 0; i < 12; i++) {
+      step(wLand, { a: go({ aim: null, throttle: 0.3 }), b: go({ aim: Math.PI, fire: true }) });
+      for (const ev of wLand.events) if (ev.t === 'hit' && ev.victim === 'a' && ev.dmg) landedHits.push(ev.dmg);
+    }
 
     const wAir = createWorld(configFor('ffa', 'farmland'), two('fighter', 'fighter'));
     park(wAir);
@@ -512,12 +547,15 @@ describe('landing track missile refill', () => {
     const bA = wAir.planes[1];
     bA.x = aA.x + 120;
     bA.y = aA.y;
-    const hpAirBefore = aA.hp;
-    for (let i = 0; i < 12; i++) step(wAir, { b: go({ aim: Math.PI, fire: true }) });
-    const airLoss = hpAirBefore - aA.hp;
+    const airHits: number[] = [];
+    for (let i = 0; i < 12; i++) {
+      step(wAir, { b: go({ aim: Math.PI, fire: true }) });
+      for (const ev of wAir.events) if (ev.t === 'hit' && ev.victim === 'a' && ev.dmg) airHits.push(ev.dmg);
+    }
 
-    expect(landedLoss).toBeGreaterThan(0);
-    expect(landedLoss).toBeLessThan(airLoss * (REARM_DAMAGE_MULT + 0.1));
+    expect(landedHits.length).toBeGreaterThan(0);
+    expect(airHits.length).toBeGreaterThan(0);
+    expect(landedHits[0]).toBeLessThan(airHits[0] * (REARM_DAMAGE_MULT + 0.05));
   });
 
   test('taking off early keeps partial missiles gained so far (e.g. 2s -> 4 missiles)', () => {

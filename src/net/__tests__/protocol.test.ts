@@ -40,7 +40,7 @@ describe('protocol', () => {
   });
 
   test('host configFor preserves botDifficulty across game modes', () => {
-    const tdm = configFor('tdm', 'arctic', { botDifficulty: 'hard' });
+    const tdm = configFor('tdm', 'farmland', { botDifficulty: 'hard' });
     const ctf = configFor('ctf', 'ocean', { botDifficulty: 'easy' });
     expect(tdm.botDifficulty).toBe('hard');
     expect(ctf.botDifficulty).toBe('easy');

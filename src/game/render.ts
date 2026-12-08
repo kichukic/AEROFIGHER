@@ -2,10 +2,10 @@ import { matchFont, PaintStyle, Skia, SkCanvas, SkFont, SkPaint, SkPath, StrokeC
 import { PLANES } from '../sim/planes';
 import { Cloud, GameEvent, isTeamMode, MapId, Missile, PickupKind, Plane, PlaneType, World } from '../sim/types';
 import { MAPS, MapPalette } from '../sim/maps';
-import { findAutoFireTarget, findLockTarget, FLAG_RADIUS, getRunway, REARM_MISSILES } from '../sim/world';
+import { findAutoFireTarget, findLockTarget, FLAG_RADIUS, getMapHazards, getRunway, REARM_MISSILES } from '../sim/world';
 import { GameSession } from './session';
 import { drawPlane, drawPlaneShadow, planeScheme } from './planeArt';
-import { drawCachedGround, drawCachedTrees, drawShatteredStumps, getTerrain, ShatteredTreeStump } from './terrainArt';
+import { drawCachedGround, drawCachedTrees, drawMovingCarrier, drawShatteredStumps, getTerrain, ShatteredTreeStump } from './terrainArt';
 
 // ---------- Palette (Sky Force Reloaded Cinematic Sci-Fi Theme) ----------
 export const COLORS = {
@@ -1495,7 +1495,7 @@ export class FxSystem {
         }
         this.prevFast[p.id] = isFast;
 
-        // Wing-shadow ground surface wakes (water spray on ocean, sand dust on desert, frost on arctic)
+        // Wing-shadow ground surface wakes (water spray on ocean, valley dust on farmland)
         if (dropSmoke && (isFast || p.speed > st.minSpeed + (st.maxSpeed - st.minSpeed) * 0.45)) {
           const cosA = Math.cos(p.angle);
           const sinA = Math.sin(p.angle);
@@ -1504,14 +1504,7 @@ export class FxSystem {
           const shX = p.x + 28;
           const shY = p.y + 34;
           const span = st.radius * 0.9;
-          const wakeColor =
-            mapId === 'ocean'
-              ? '#bae6fd'
-              : mapId === 'desert' || mapId === 'canyon'
-                ? '#fde68a'
-                : mapId === 'arctic' || mapId === 'mountain'
-                  ? '#f1f5f9'
-                  : '#cbd5e1';
+          const wakeColor = mapId === 'ocean' ? '#bae6fd' : '#cbd5e1';
           for (const side of [-1, 1]) {
             this.groundWakes.push({
               x: shX + perpX * side * span,
@@ -1825,7 +1818,6 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     Math.abs(x - cam.x) < wvw / 2 + pad && Math.abs(y - cam.y) < wvh / 2 + pad;
 
   // 2D Ground: Pre-rasterized GPU texture (1 draw call; viewport-culled fallback)
-  const terrain = getTerrain(w.config.map, arenaW, arenaH);
   drawCachedGround(canvas, w.config.map, arenaW, arenaH, mapDef.palette, visible);
 
   // Animated Ocean Shimmering Wave Glints
@@ -1856,8 +1848,11 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
   // Soft atmospheric cloud shadows projected onto the ground terrain
   drawCloudGroundShadows(canvas, w.clouds, visible, fx, c);
 
-  // Landing / Rearm Runway Track beacon & touchdown box (on every map)
-  const rw = getRunway(w.config);
+  // Moving CV-88 Supercarrier on Ocean map + Landing/Rearm Runway Track beacon
+  const rw = getRunway(w.config, w.time);
+  if (w.config.map === 'ocean' && visible(rw.x, rw.y, rw.length)) {
+    drawMovingCarrier(canvas, rw, time);
+  }
   if (visible(rw.x, rw.y, rw.length * 0.6)) {
     const pulse = 0.45 + 0.3 * Math.sin(time * 4);
     const rwPaint = fillFor('#ffd23f');
@@ -1872,6 +1867,76 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     canvas.drawText('REARM +2 MSL/s · +HP', -62, hw + 16, rwPaint, c.smallFont);
     canvas.restore();
     rwPaint.setAlphaf(1);
+  }
+
+  // Unique Destructible Map Structures (Bunkers, Fuel Silos, Radar Towers, Oil Rigs & Naval Cruisers)
+  if (w.structures?.length) {
+    for (const st of w.structures) {
+      if (!visible(st.x, st.y, st.r + 65)) continue;
+      if (st.hp <= 0) {
+        c.p.craterSoot.setAlphaf(0.75);
+        canvas.drawCircle(st.x, st.y, st.r * 0.95, c.p.craterSoot);
+        c.p.craterBowl.setAlphaf(0.8);
+        canvas.drawCircle(st.x, st.y, st.r * 0.5, c.p.craterBowl);
+        c.p.craterSoot.setAlphaf(0.7);
+        c.p.craterBowl.setAlphaf(0.88);
+        continue;
+      }
+
+      const hpFrac = Math.max(0, st.hp / Math.max(1, st.maxHp));
+      canvas.save();
+      canvas.translate(st.x, st.y);
+      if (st.kind === 'aa_bunker') {
+        canvas.drawCircle(4, 6, st.r, c.p.shadow);
+        canvas.drawCircle(0, 0, st.r, fillFor('#334155'));
+        canvas.drawCircle(0, 0, st.r * 0.72, fillFor('#475569'));
+        canvas.rotate(((st.angle ?? time) * 180) / Math.PI, 0, 0);
+        const barrelP = strokeFor('#0f172a', 4);
+        canvas.drawLine(0, -5, st.r * 1.1, -5, barrelP);
+        canvas.drawLine(0, 5, st.r * 1.1, 5, barrelP);
+        canvas.drawCircle(0, 0, 7, fillFor('#f97316'));
+      } else if (st.kind === 'fuel_silo') {
+        for (const ox of [-10, 10]) {
+          canvas.drawCircle(ox + 3, 5, 13, c.p.shadow);
+          canvas.drawCircle(ox, 0, 13, fillFor('#dc2626'));
+          canvas.drawCircle(ox, 0, 8, fillFor('#f8fafc'));
+          canvas.drawCircle(ox, 0, 4, fillFor('#fbbf24'));
+        }
+      } else if (st.kind === 'radar_tower') {
+        canvas.drawCircle(4, 5, st.r, c.p.shadow);
+        canvas.drawCircle(0, 0, st.r * 0.85, fillFor('#1e293b'));
+        const sweep = (time * 2.4) % (Math.PI * 2);
+        const beamPaint = fillFor('#00f5d4');
+        beamPaint.setAlphaf(0.18);
+        canvas.drawCircle(Math.cos(sweep) * 32, Math.sin(sweep) * 32, 24, beamPaint);
+        beamPaint.setAlphaf(1);
+        canvas.drawLine(0, 0, Math.cos(sweep) * st.r * 0.9, Math.sin(sweep) * st.r * 0.9, strokeFor('#00f5d4', 3));
+        canvas.drawCircle(0, 0, 7, fillFor('#00e5ff'));
+      } else if (st.kind === 'oil_rig') {
+        canvas.drawRect(Skia.XYWHRect(-st.r + 5, -st.r + 7, st.r * 2, st.r * 2), c.p.shadow);
+        canvas.drawRect(Skia.XYWHRect(-st.r, -st.r, st.r * 2, st.r * 2), fillFor('#1e293b'));
+        canvas.drawRect(Skia.XYWHRect(-st.r + 4, -st.r + 4, st.r * 2 - 8, st.r * 2 - 8), strokeFor('#ffd23f', 2.5));
+        canvas.drawCircle(-10, -10, 8, fillFor('#475569'));
+        canvas.drawCircle(12, 10, 6 + Math.sin(time * 18) * 1.5, fillFor('#ff6b1a'));
+        canvas.drawText('RIG', -12, 4, c.p.spark, c.smallFont);
+      } else if (st.kind === 'cruiser_sam') {
+        canvas.rotate(((st.angle ?? 0) * 180) / Math.PI, 0, 0);
+        c.p.groundShockwaveWater.setAlphaf(0.35);
+        canvas.drawOval(Skia.XYWHRect(-st.r * 1.55, -st.r * 0.48, st.r * 0.9, st.r * 0.96), c.p.groundShockwaveWater);
+        c.p.groundShockwaveWater.setAlphaf(0.78);
+        canvas.drawOval(Skia.XYWHRect(-st.r * 1.1 + 4, -st.r * 0.45 + 6, st.r * 2.2, st.r * 0.9), c.p.shadow);
+        canvas.drawOval(Skia.XYWHRect(-st.r * 1.1, -st.r * 0.45, st.r * 2.2, st.r * 0.9), fillFor('#334155'));
+        canvas.drawRect(Skia.XYWHRect(-12, -10, 22, 20), fillFor('#1e293b'));
+        canvas.drawCircle(16, 0, 6, fillFor('#ff3b3b'));
+        canvas.drawCircle(-18, 0, 5, fillFor('#ffd23f'));
+      }
+      canvas.restore();
+
+      // Structure HP bar
+      const bw = 42;
+      canvas.drawRect(Skia.XYWHRect(st.x - bw / 2, st.y - st.r - 12, bw, 4), c.p.hpBg);
+      canvas.drawRect(Skia.XYWHRect(st.x - bw / 2, st.y - st.r - 12, bw * hpFrac, 4), hpFrac < 0.35 ? c.p.hpLow : fillFor('#ffd23f'));
+    }
   }
 
   // Wing-shadow surface wakes directly on ocean/desert/snow beneath flying jets
@@ -2532,28 +2597,65 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
   // Volumetric Sky Force clouds with dynamic aerodynamic wake parting
   drawVolumetricClouds(canvas, w.clouds, visible, fx, c);
 
-  // Biome atmosphere effects (Arctic drifting snow, Night sweeping searchlights)
-  if (w.config.map === 'arctic') {
-    c.p.cloudCrest.setAlphaf(0.55);
-    for (let si = 0; si < 24; si++) {
-      const sx = cam.x - wvw / 2 + (((si * 137 + time * (35 + (si % 4) * 10)) % wvw) + wvw) % wvw;
-      const sy = cam.y - wvh / 2 + (((si * 211 + time * (55 + (si % 3) * 14)) % wvh) + wvh) % wvh;
-      canvas.drawCircle(sx, sy, 1.5 + (si % 2), c.p.cloudCrest);
-    }
-    c.p.cloudCrest.setAlphaf(0.96);
-  } else if (w.config.map === 'night' && terrain.runway) {
-    const rw = terrain.runway;
-    if (visible(rw.x, rw.y, 480)) {
-      const sweep1 = Math.sin(time * 0.9) * 0.65 - Math.PI / 2;
-      const sweep2 = Math.cos(time * 0.7) * 0.65 - Math.PI / 2;
-      c.p.aimGlow.setAlphaf(0.11);
-      for (const ang of [sweep1, sweep2]) {
-        const bx = rw.x + Math.cos(ang) * 320;
-        const by = rw.y + Math.sin(ang) * 320;
-        canvas.drawLine(rw.x, rw.y, bx, by, c.p.aimLine);
-        canvas.drawCircle(bx, by, 34, c.p.aimGlow);
+  // Unique Map Weather & Wind Hazards (Farmland Thunderstorms, Ocean Typhoon Cyclones)
+  for (const h of getMapHazards(w.config, w.time)) {
+    if (!visible(h.x, h.y, h.r + 40)) continue;
+    if (h.kind === 'thunderstorm') {
+      const stormDark = fillFor('#0f172a');
+      stormDark.setAlphaf(0.42);
+      canvas.drawCircle(h.x, h.y, h.r, stormDark);
+      stormDark.setAlphaf(0.32);
+      canvas.drawCircle(h.x + 28, h.y - 22, h.r * 0.72, stormDark);
+      stormDark.setAlphaf(1);
+      // Tailwind streaks across storm zone
+      const wNorm = Math.hypot(h.vx, h.vy) || 1;
+      const wx = h.vx / wNorm;
+      const wy = h.vy / wNorm;
+      c.p.aimLine.setAlphaf(0.45);
+      for (let i = -2; i <= 2; i++) {
+        const px = -wy * i * 32 + (((time * 90 + i * 37) % 80) - 40) * wx;
+        const py = wx * i * 32 + (((time * 90 + i * 37) % 80) - 40) * wy;
+        canvas.drawLine(h.x + px - wx * 22, h.y + py - wy * 22, h.x + px + wx * 22, h.y + py + wy * 22, c.p.aimLine);
       }
-      c.p.aimGlow.setAlphaf(0.25);
+      c.p.aimLine.setAlphaf(0.45);
+      // Lightning charge warning ring + branching electric bolts
+      if (h.charge > 0.65) {
+        const warnP = strokeFor('#fde047', h.striking ? 3.5 : 2);
+        warnP.setAlphaf(h.striking ? 0.95 : (h.charge - 0.65) * 2.1);
+        canvas.drawCircle(h.x, h.y, h.innerR, warnP);
+        warnP.setAlphaf(1);
+      }
+      if (h.striking) {
+        const boltP = strokeFor('#e0f2fe', 3);
+        for (let b = 0; b < 4; b++) {
+          const ba = (b / 4) * Math.PI * 2 + time * 19;
+          const mx = h.x + Math.cos(ba) * (h.innerR * 0.55);
+          const my = h.y + Math.sin(ba) * (h.innerR * 0.55);
+          canvas.drawLine(h.x, h.y, mx, my, boltP);
+          canvas.drawLine(mx, my, mx + Math.cos(ba + 0.5) * 26, my + Math.sin(ba + 0.5) * 26, boltP);
+        }
+        canvas.drawCircle(h.x, h.y, 18, c.p.spark);
+      }
+    } else {
+      // Spinning Ocean Typhoon Cyclone slingshot ring
+      const spin = time * 2.4 * (h.vx >= 0 ? 1 : -1);
+      const vortexFill = fillFor('#00e5ff');
+      vortexFill.setAlphaf(0.11);
+      canvas.drawCircle(h.x, h.y, h.r, vortexFill);
+      vortexFill.setAlphaf(1);
+      const spiralP = strokeFor('#bae6fd', 2.4);
+      spiralP.setAlphaf(0.55);
+      for (let arm = 0; arm < 4; arm++) {
+        const a0 = spin + (arm / 4) * Math.PI * 2;
+        for (let seg = 0; seg < 4; seg++) {
+          const r0 = h.innerR + seg * 40;
+          const r1 = h.innerR + (seg + 1) * 40;
+          const t0 = a0 + seg * 0.45;
+          const t1 = a0 + (seg + 1) * 0.45;
+          canvas.drawLine(h.x + Math.cos(t0) * r0, h.y + Math.sin(t0) * r0, h.x + Math.cos(t1) * r1, h.y + Math.sin(t1) * r1, spiralP);
+        }
+      }
+      spiralP.setAlphaf(1);
     }
   }
 
@@ -2990,6 +3092,11 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
   canvas.restore();
   rwMiniPaint.setAlphaf(1);
   for (const o of w.obstacles) canvas.drawCircle(mmX + o.x * sx, mmY + o.y * sy, Math.max(2, o.r * sx), mp.rock);
+  if (w.structures) {
+    for (const st of w.structures) {
+      if (st.hp > 0) canvas.drawCircle(mmX + st.x * sx, mmY + st.y * sy, 2.8, fillFor('#f97316'));
+    }
+  }
   for (const k of w.pickups) canvas.drawCircle(mmX + k.x * sx, mmY + k.y * sy, 2.5, fillFor(COLORS.pickup[k.kind]));
   if (w.crates) {
     for (const cr of w.crates) canvas.drawCircle(mmX + cr.x * sx, mmY + cr.y * sy, 3, c.p.shield);

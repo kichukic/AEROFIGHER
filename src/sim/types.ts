@@ -1,7 +1,8 @@
 export type PlaneType = 'interceptor' | 'fighter' | 'bomber' | 'stealth' | 'gunship' | 'striker' | 'phantom' | 'valkyrie';
 export type GameMode = 'ffa' | 'tdm' | 'ctf' | 'kh' | 'escort';
 export type PickupKind = 'repair' | 'shield' | 'missiles' | 'boost' | 'weapon';
-export type MapId = 'farmland' | 'ocean' | 'desert' | 'arctic' | 'canyon' | 'night' | 'mountain' | 'forest' | 'city';
+export type MapId = 'farmland' | 'ocean';
+export type StructureKind = 'aa_bunker' | 'fuel_silo' | 'radar_tower' | 'oil_rig' | 'cruiser_sam';
 export type SpecialKind = 'dash' | 'flare' | 'flak' | 'cloak' | 'overdrive';
 export type Weapon = 'gun' | 'missile' | 'zone' | 'crash' | 'flak';
 
@@ -80,7 +81,9 @@ export interface Plane {
   rollUntil?: number;
   rollCd?: number;
   rollDir?: number;
-  /** Landing track rearm timer (0..5s -> 10 missiles). */
+  /** Bonus coins earned from destroying map structures during this match. */
+  structureBonus?: number;
+  /** Landing track rearm progress (seconds) and whether actively landing. */
   rearmProgress?: number;
   landing?: boolean;
 }
@@ -143,6 +146,21 @@ export interface Pickup {
   kind: PickupKind;
   x: number;
   y: number;
+}
+
+export interface MapStructure {
+  id: number;
+  kind: StructureKind;
+  x: number;
+  y: number;
+  r: number;
+  hp: number;
+  maxHp: number;
+  fireCd: number;
+  respawnAt: number;
+  vx?: number;
+  vy?: number;
+  angle?: number;
 }
 
 export interface Obstacle {
@@ -218,6 +236,7 @@ export interface World {
   crates: SupplyCrate[];
   flags: Flag[];
   obstacles: Obstacle[];
+  structures?: MapStructure[];
   clouds: Cloud[];
   birds: Bird[];
   nextId: number;
