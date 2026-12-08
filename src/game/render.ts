@@ -578,9 +578,37 @@ export interface GroundWake {
   color: string;
 }
 
+export interface FallingJet {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  turnRate: number;
+  bankSpeed: number;
+  type: PlaneType;
+  scale: number;
+  age: number;
+  life: number;
+}
+
+export interface CrashedWreck {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  type: PlaneType;
+  scale: number;
+  age: number;
+  life: number;
+}
+
 export class FxSystem {
   list: Fx[] = [];
   craters: GroundCrater[] = [];
+  fallingJets: FallingJet[] = [];
+  crashedWrecks: CrashedWreck[] = [];
   wakes: CloudWake[] = [];
   groundWakes: GroundWake[] = [];
   hitArcs: HitArc[] = [];
@@ -737,6 +765,136 @@ export class FxSystem {
     return this.dispOut;
   }
 
+  spawnGroundExplosion(x: number, y: number) {
+    // Register persistent ground crater
+    this.craters.push({
+      x,
+      y,
+      radius: 22 + Math.random() * 8,
+      angle: Math.random() * Math.PI * 2,
+      age: 0,
+      life: 14.0,
+    });
+    if (this.craters.length > 35) this.craters.splice(0, this.craters.length - 35);
+    this.pendingTreeBlasts.push({ x, y });
+
+    // Kinetic dual-wave ground shockwave blast rings
+    this.list.push({
+      x,
+      y,
+      age: 0,
+      life: 0.52,
+      kind: 'groundShockwave',
+      radius: 125,
+    });
+
+    // Multi-lobed volumetric fireball dome
+    this.list.push({
+      x,
+      y,
+      age: 0,
+      life: 0.68,
+      kind: 'groundFireball',
+      radius: 38,
+    });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+      const dist = 10 + Math.random() * 16;
+      this.list.push({
+        x: x + Math.cos(a) * dist,
+        y: y + Math.sin(a) * dist,
+        vx: Math.cos(a) * 38,
+        vy: Math.sin(a) * 38 - 16,
+        age: 0,
+        life: 0.48 + Math.random() * 0.22,
+        kind: 'groundFireball',
+        radius: 22 + Math.random() * 10,
+      });
+    }
+
+    // Directional supersonic flame jets (fire tongues)
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+      const spd = 85 + Math.random() * 130;
+      this.list.push({
+        x: x + Math.cos(a) * 6,
+        y: y + Math.sin(a) * 6,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 14,
+        angle: a,
+        age: 0,
+        life: 0.22 + Math.random() * 0.14,
+        kind: 'fireTongue',
+        radius: 16 + Math.random() * 14,
+      });
+    }
+
+    // Billowing dark soot / underlit charcoal smoke rising from the crater
+    for (let i = 0; i < 8; i++) {
+      this.list.push({
+        x: x + (Math.random() - 0.5) * 24,
+        y: y + (Math.random() - 0.5) * 16,
+        vx: (Math.random() - 0.5) * 34,
+        vy: -36 - Math.random() * 32,
+        age: 0,
+        life: 1.3 + Math.random() * 0.6,
+        kind: 'groundSmoke',
+        radius: 16 + Math.random() * 11,
+      });
+    }
+
+    // Glowing embers rising out of the fireball
+    for (let i = 0; i < 10; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 45 + Math.random() * 95;
+      this.list.push({
+        x: x + (Math.random() - 0.5) * 14,
+        y: y + (Math.random() - 0.5) * 14,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 26,
+        age: 0,
+        life: 0.45 + Math.random() * 0.35,
+        kind: 'fireEmber',
+        radius: 4 + Math.random() * 4,
+      });
+    }
+
+    // Radial starburst of tumbling dirt clods, scorching shrapnel & debris
+    const debrisColors = ['#ff7700', '#4a2c14', '#1e1e1e', '#ffaa00'];
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 10) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
+      const spd = 90 + Math.random() * 160;
+      this.list.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 20,
+        age: 0,
+        life: 0.9 + Math.random() * 0.5,
+        kind: 'shrapnel',
+        radius: 4 + Math.random() * 6,
+        angle: Math.random() * Math.PI * 2,
+        vAngle: (Math.random() - 0.5) * 16,
+        color: debrisColors[i % debrisColors.length],
+      });
+    }
+
+    // Fiery molten sparks
+    for (let i = 0; i < 22; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 120 + Math.random() * 200;
+      this.list.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        age: 0,
+        life: 0.35 + Math.random() * 0.25,
+        kind: 'spark',
+      });
+    }
+  }
+
   push(events: GameEvent[], myId?: string) {
     // Map recent hit coordinates or kill victim to planeMeta so explosions inherit the exact paint & angle
     const batchHits: { x: number; y: number; victim: string }[] = [];
@@ -763,139 +921,60 @@ export class FxSystem {
       if (e.t === 'explode') {
         const isGround = Boolean(e.ground);
         if (isGround) {
-          // Register persistent ground crater
-          this.craters.push({
-            x: e.x,
-            y: e.y,
-            radius: 22 + Math.random() * 8,
-            angle: Math.random() * Math.PI * 2,
-            age: 0,
-            life: 14.0,
-          });
-          if (this.craters.length > 35) this.craters.splice(0, this.craters.length - 35);
-          this.pendingTreeBlasts.push({ x: e.x, y: e.y });
-
-          // Kinetic dual-wave ground shockwave blast rings
-          this.list.push({
-            x: e.x,
-            y: e.y,
-            age: 0,
-            life: 0.52,
-            kind: 'groundShockwave',
-            radius: 125,
-          });
-
-          // Multi-lobed volumetric fireball dome
-          this.list.push({
-            x: e.x,
-            y: e.y,
-            age: 0,
-            life: 0.68,
-            kind: 'groundFireball',
-            radius: 38,
-          });
-          for (let i = 0; i < 6; i++) {
-            const a = (i / 6) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
-            const dist = 10 + Math.random() * 16;
-            this.list.push({
-              x: e.x + Math.cos(a) * dist,
-              y: e.y + Math.sin(a) * dist,
-              vx: Math.cos(a) * 38,
-              vy: Math.sin(a) * 38 - 16,
-              age: 0,
-              life: 0.48 + Math.random() * 0.22,
-              kind: 'groundFireball',
-              radius: 22 + Math.random() * 10,
-            });
-          }
-
-          // Directional supersonic flame jets (fire tongues)
-          for (let i = 0; i < 10; i++) {
-            const a = (i / 10) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
-            const spd = 85 + Math.random() * 130;
-            this.list.push({
-              x: e.x + Math.cos(a) * 6,
-              y: e.y + Math.sin(a) * 6,
-              vx: Math.cos(a) * spd,
-              vy: Math.sin(a) * spd - 14,
-              angle: a,
-              age: 0,
-              life: 0.22 + Math.random() * 0.14,
-              kind: 'fireTongue',
-              radius: 16 + Math.random() * 14,
-            });
-          }
-
-          // Billowing dark soot / underlit charcoal smoke rising from the crater
-          for (let i = 0; i < 8; i++) {
-            this.list.push({
-              x: e.x + (Math.random() - 0.5) * 24,
-              y: e.y + (Math.random() - 0.5) * 16,
-              vx: (Math.random() - 0.5) * 34,
-              vy: -36 - Math.random() * 32,
-              age: 0,
-              life: 1.3 + Math.random() * 0.6,
-              kind: 'groundSmoke',
-              radius: 16 + Math.random() * 11,
-            });
-          }
-
-          // Glowing embers rising out of the fireball
-          for (let i = 0; i < 10; i++) {
-            const a = Math.random() * Math.PI * 2;
-            const spd = 45 + Math.random() * 95;
-            this.list.push({
-              x: e.x + (Math.random() - 0.5) * 14,
-              y: e.y + (Math.random() - 0.5) * 14,
-              vx: Math.cos(a) * spd,
-              vy: Math.sin(a) * spd - 26,
-              age: 0,
-              life: 0.45 + Math.random() * 0.35,
-              kind: 'fireEmber',
-              radius: 4 + Math.random() * 4,
-            });
-          }
-
-          // Radial starburst of tumbling dirt clods, scorching shrapnel & debris
-          const debrisColors = ['#ff7700', '#4a2c14', '#1e1e1e', '#ffaa00'];
-          for (let i = 0; i < 18; i++) {
-            const a = (i / 10) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
-            const spd = 90 + Math.random() * 160;
-            this.list.push({
-              x: e.x,
-              y: e.y,
-              vx: Math.cos(a) * spd,
-              vy: Math.sin(a) * spd - 20,
-              age: 0,
-              life: 0.9 + Math.random() * 0.5,
-              kind: 'shrapnel',
-              radius: 4 + Math.random() * 6,
-              angle: Math.random() * Math.PI * 2,
-              vAngle: (Math.random() - 0.5) * 16,
-              color: debrisColors[i % debrisColors.length],
-            });
-          }
-
-          // Fiery molten sparks
-          for (let i = 0; i < 22; i++) {
-            const a = Math.random() * Math.PI * 2;
-            const spd = 120 + Math.random() * 200;
-            this.list.push({
-              x: e.x,
-              y: e.y,
-              vx: Math.cos(a) * spd,
-              vy: Math.sin(a) * spd,
-              age: 0,
-              life: 0.35 + Math.random() * 0.25,
-              kind: 'spark',
-            });
-          }
+          this.spawnGroundExplosion(e.x, e.y);
         } else {
           const victimMeta = resolveVictimMeta(e.x, e.y);
           const vBase = victimMeta?.base ?? '#334155';
           const vWing = victimMeta?.wing ?? '#475569';
           const vAccent = victimMeta?.light ?? victimMeta?.accent ?? '#ff5500';
           const vAngle = victimMeta?.angle ?? Math.random() * Math.PI * 2;
+          const vSpeed = victimMeta?.speed ?? 190;
+
+          // Randomly send shot-down planes into an out-of-control spiral crash vs instant mid-air detonation
+          if (e.big && victimMeta && Math.random() < 0.55) {
+            const turnSign = Math.random() > 0.5 ? 1 : -1;
+            const crashScale = PLANES[victimMeta.type].radius * 1.25;
+            this.fallingJets.push({
+              x: e.x,
+              y: e.y,
+              vx: Math.cos(vAngle) * Math.max(130, vSpeed * 0.88),
+              vy: Math.sin(vAngle) * Math.max(130, vSpeed * 0.88),
+              angle: vAngle,
+              turnRate: turnSign * (1.45 + Math.random() * 1.55),
+              bankSpeed: 7.5 + Math.random() * 4.5,
+              type: victimMeta.type,
+              scale: crashScale,
+              age: 0,
+              life: 1.05 + Math.random() * 0.5,
+            });
+            if (this.fallingJets.length > 10) this.fallingJets.shift();
+
+            // Initial crippling mid-air hit blast + flying damaged parts before the death spiral
+            this.list.push({ x: e.x, y: e.y, age: 0, life: 0.44, kind: 'shockwave', radius: 110 });
+            for (const part of ['wingChunk', 'canopyGlass', 'tailFin'] as JetPartKind[]) {
+              const a = vAngle + (Math.random() - 0.5) * 2.2;
+              const spd = 95 + Math.random() * 130;
+              this.list.push({
+                x: e.x,
+                y: e.y,
+                vx: Math.cos(a) * spd,
+                vy: Math.sin(a) * spd,
+                age: 0,
+                life: 1.15 + Math.random() * 0.45,
+                kind: 'jetPart',
+                part,
+                color: part === 'canopyGlass' ? '#7dd3fc' : vWing,
+                accentColor: vAccent,
+                hot: true,
+                flutter: 10 + Math.random() * 10,
+                radius: 10.5 + Math.random() * 3.5,
+                angle: Math.random() * Math.PI * 2,
+                vAngle: (Math.random() - 0.5) * 22,
+              });
+            }
+            this.list.push({ x: e.x, y: e.y, age: 0, life: 0.62, kind: 'smallboom' });
+            continue;
+          }
 
           // 1) Kinetic shockwave ring & smoke puffs behind the fireball
           this.list.push({ x: e.x, y: e.y, age: 0, life: e.big ? 0.68 : 0.44, kind: 'shockwave', radius: e.big ? 165 : 105 });
@@ -1321,11 +1400,86 @@ export class FxSystem {
         this.pendingTreeBlasts = [];
       }
     }
-    // 0) Update ground craters & directional hit arcs
+    // 0) Update ground craters, falling out-of-control planes, crashed wrecks & hit arcs
     for (let i = 0; i < this.craters.length; i++) {
       this.craters[i].age += dt;
     }
     this.craters = this.craters.filter((cr) => cr.age < cr.life);
+
+    if (this.fallingJets.length > 0) {
+      const keptFalling: FallingJet[] = [];
+      for (const fj of this.fallingJets) {
+        fj.age += dt;
+        fj.angle += fj.turnRate * dt;
+        const curSpd = Math.hypot(fj.vx, fj.vy) * (1 - 0.18 * dt);
+        fj.vx = Math.cos(fj.angle) * curSpd;
+        fj.vy = Math.sin(fj.angle) * curSpd;
+        fj.x += fj.vx * dt;
+        fj.y += fj.vy * dt;
+        if (arenaW > 200 && arenaH > 200) {
+          fj.x = Math.max(90, Math.min(arenaW - 90, fj.x));
+          fj.y = Math.max(90, Math.min(arenaH - 90, fj.y));
+        }
+        // Dense black spiraling smoke & fire trail during death dive
+        if (Math.random() < dt * 28 && this.list.length < 950) {
+          this.list.push({
+            x: fj.x - Math.cos(fj.angle) * 10,
+            y: fj.y - Math.sin(fj.angle) * 10,
+            vx: (Math.random() - 0.5) * 26,
+            vy: (Math.random() - 0.5) * 26,
+            age: 0,
+            life: 0.72 + Math.random() * 0.35,
+            kind: Math.random() < 0.68 ? 'smokePuff' : 'fireEmber',
+            radius: 7 + Math.random() * 5,
+          });
+        }
+        if (fj.age >= fj.life) {
+          this.spawnGroundExplosion(fj.x, fj.y);
+          this.crashedWrecks.push({
+            x: fj.x,
+            y: fj.y,
+            vx: Math.cos(fj.angle) * 175,
+            vy: Math.sin(fj.angle) * 175,
+            angle: fj.angle,
+            type: fj.type,
+            scale: fj.scale,
+            age: 0,
+            life: 16.0,
+          });
+          if (this.crashedWrecks.length > 14) this.crashedWrecks.shift();
+        } else {
+          keptFalling.push(fj);
+        }
+      }
+      this.fallingJets = keptFalling;
+    }
+
+    if (this.crashedWrecks.length > 0) {
+      const skidDecay = Math.exp(-dt * 5.8);
+      for (const wr of this.crashedWrecks) {
+        wr.age += dt;
+        wr.x += wr.vx * dt;
+        wr.y += wr.vy * dt;
+        wr.vx *= skidDecay;
+        wr.vy *= skidDecay;
+        // Smoldering smoke wisps & tiny sparks off grounded wreck
+        if (wr.age < 8.5 && Math.random() < dt * 5.5 && this.list.length < 950) {
+          this.list.push({
+            x: wr.x + (Math.random() - 0.5) * 14,
+            y: wr.y + (Math.random() - 0.5) * 14,
+            vx: (Math.random() - 0.5) * 14,
+            vy: -14 - Math.random() * 14,
+            age: 0,
+            life: 0.7 + Math.random() * 0.4,
+            kind: Math.random() < 0.78 ? 'missileSmoke' : 'fireEmber',
+            radius: 4.5 + Math.random() * 3.5,
+            angle: Math.random() * Math.PI * 2,
+            vAngle: (Math.random() - 0.5) * 1.6,
+          });
+        }
+      }
+      this.crashedWrecks = this.crashedWrecks.filter((wr) => wr.age < wr.life);
+    }
     for (let i = 0; i < this.hitArcs.length; i++) {
       this.hitArcs[i].age += dt;
     }
@@ -2239,6 +2393,7 @@ const tornadoSprites: {
   groundScorch: LoadedSprite | null;
   groundMissileWreck: LoadedSprite | null;
   groundCraterSmoke: LoadedSprite | null;
+  crashSprites: Partial<Record<PlaneType, LoadedSprite>>;
 } = {
   funnel: null,
   whirlOcean: null,
@@ -2274,6 +2429,7 @@ const tornadoSprites: {
   groundScorch: null,
   groundMissileWreck: null,
   groundCraterSmoke: null,
+  crashSprites: {},
 };
 
 const CANNON_CELL_RECTS: SkRect[][] = Array.from({ length: 8 }, (_, style) =>
@@ -2367,6 +2523,14 @@ export function warmTornadoSprites(): void {
   loadSkiaSprite(require('../../assets/ground_scorch.png')).then((s) => { tornadoSprites.groundScorch = s; });
   loadSkiaSprite(require('../../assets/ground_missile_wreck.png')).then((s) => { tornadoSprites.groundMissileWreck = s; });
   loadSkiaSprite(require('../../assets/ground_crater_smoke.png')).then((s) => { tornadoSprites.groundCraterSmoke = s; });
+  loadSkiaSprite(require('../../assets/crash_interceptor.png')).then((s) => { if (s) tornadoSprites.crashSprites.interceptor = s; });
+  loadSkiaSprite(require('../../assets/crash_fighter.png')).then((s) => { if (s) tornadoSprites.crashSprites.fighter = s; });
+  loadSkiaSprite(require('../../assets/crash_stealth.png')).then((s) => { if (s) tornadoSprites.crashSprites.stealth = s; });
+  loadSkiaSprite(require('../../assets/crash_bomber.png')).then((s) => { if (s) tornadoSprites.crashSprites.bomber = s; });
+  loadSkiaSprite(require('../../assets/crash_gunship.png')).then((s) => { if (s) tornadoSprites.crashSprites.gunship = s; });
+  loadSkiaSprite(require('../../assets/crash_valkyrie.png')).then((s) => { if (s) tornadoSprites.crashSprites.valkyrie = s; });
+  loadSkiaSprite(require('../../assets/crash_phantom.png')).then((s) => { if (s) tornadoSprites.crashSprites.phantom = s; });
+  loadSkiaSprite(require('../../assets/crash_striker.png')).then((s) => { if (s) tornadoSprites.crashSprites.striker = s; });
 }
 
 function drawSpriteBox(
@@ -2617,8 +2781,26 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     c.p.trail.setAlphaf(0.35);
   }
 
-  // Persistent scorched ground impact craters and splash waves
+  // Persistent scorched ground impact craters, splash waves, and crashed burning jet wrecks
   drawGroundCraters(canvas, fx.craters, visible, c, w.config.map);
+  for (const wr of fx.crashedWrecks) {
+    if (!visible(wr.x, wr.y, wr.scale * 3.5)) continue;
+    const crashSprite = tornadoSprites.crashSprites[wr.type];
+    const alpha = wr.age > wr.life - 3.0 ? Math.max(0, (wr.life - wr.age) / 3.0) : 1;
+    if (crashSprite) {
+      drawSpriteBox(
+        canvas,
+        crashSprite,
+        wr.x,
+        wr.y,
+        wr.scale * 2.05,
+        wr.scale * 1.58,
+        (wr.angle * 180) / Math.PI,
+        alpha * 0.96,
+        c.p.tornadoSprite,
+      );
+    }
+  }
 
   // 2D Trees & Forest groves (pre-rasterized GPU texture, subtracting shattered trees)
   drawCachedTrees(canvas, w.config.map, arenaW, arenaH, visible, fx.shatteredClipPath, fx.shatteredTreeIds);
@@ -3030,6 +3212,18 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       canvas.drawCircle(14.5, 0, 1.7, ms.flameInner);
     }
     canvas.restore();
+  }
+
+  // Out-of-control spiraling jets diving down to crash (rendered below active combat planes)
+  for (const fj of fx.fallingJets) {
+    if (!visible(fj.x, fj.y, 90)) continue;
+    const t = Math.min(1, fj.age / Math.max(0.01, fj.life));
+    const altScale = 1 - t * 0.42;
+    const fallScale = fj.scale * altScale;
+    const bank = Math.sin(fj.age * fj.bankSpeed);
+    const shadowOff = (1 - t) * fallScale * 0.85;
+    drawPlaneShadow(canvas, fj.type, fj.x + shadowOff * 0.5, fj.y + shadowOff * 0.7, fj.angle, fallScale, bank);
+    drawPlane(canvas, fj.type, fj.x, fj.y, fj.angle, fallScale, '#334155', 0.25, time, bank, false, 0.2, 7);
   }
 
   // Planes: shadows first so they never cover another plane.
