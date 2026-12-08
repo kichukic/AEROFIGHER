@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Platform, Pressable, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
 import { go, hostGame, refreshProgression, setName, setPlaneType, useApp } from '../store/app';
 import { ErrorBanner, theme } from './ui';
 import { HangarShowcase, PLANE_LORE } from './HangarShowcase';
@@ -145,6 +145,48 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
     setName(randomCallsign());
   };
 
+  const renderUtilityDock = (compact?: boolean) => (
+    <View style={[styles.utilityDock, compact && { marginBottom: 4, marginTop: 2 }]}>
+      {account?.isAdmin ? (
+        <Pressable
+          onPress={() => setShowAdminAnalytics(true)}
+          style={({ pressed }) => [styles.utilBtn, styles.pillBtnAdmin, pressed && { opacity: 0.72 }]}
+        >
+          <Text style={styles.pillBtnTextAdmin}>ADMIN</Text>
+        </Pressable>
+      ) : null}
+      <Pressable
+        onPress={() => openAccountTab('account')}
+        style={({ pressed }) => [styles.utilBtn, account ? styles.pillBtnAccent : styles.pillBtnDim, pressed && { opacity: 0.72 }]}
+      >
+        <Text style={account ? styles.pillBtnTextAccent : styles.pillBtnTextDim} numberOfLines={1}>
+          {account ? `🪙 ${progression.coins} · LV${progression.level}` : 'SIGN IN'}
+        </Text>
+      </Pressable>
+      <Pressable
+        onPress={() => {
+          if (sound) playSfx('pickup', 0.4);
+          setShowGuide(true);
+        }}
+        style={({ pressed }) => [styles.utilBtn, styles.pillBtnDim, pressed && { opacity: 0.72 }]}
+      >
+        <Text style={styles.pillBtnTextDim}>LAN GUIDE</Text>
+      </Pressable>
+      <Pressable
+        onPress={() => {
+          if (sound) playSfx('pickup', 0.4);
+          setShowSettings(true);
+        }}
+        accessibilityRole="button"
+        accessibilityLabel="Settings"
+        style={({ pressed }) => [styles.utilBtn, styles.pillBtnCyan, pressed && { opacity: 0.72 }]}
+      >
+        <Text style={styles.gearIconSmall}>{'\u2699\uFE0E'}</Text>
+        <Text style={styles.pillBtnTextCyan}>SETTINGS</Text>
+      </Pressable>
+    </View>
+  );
+
   const isLandscape = orientation === 'landscape';
   const activeLore = PLANE_LORE[planeType];
 
@@ -166,7 +208,7 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
 
           {/* Right Column: Title, Profile, Controls, and Action Deck */}
           <View style={styles.landscapeMenuCol}>
-            {/* Top Bar */}
+            {/* Non-interactive Header Banner (clear of status bar) */}
             <View style={styles.topBar}>
               <View>
                 <View style={styles.titleRow}>
@@ -175,33 +217,9 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
                 </View>
                 <Text style={styles.gameSubtitleSmall}>AIRBASE ALPHA // TACTICAL DOGFIGHT</Text>
               </View>
-
-              <View style={styles.topPillRow}>
-                {account?.isAdmin ? (
-                  <Pressable
-                    onPress={() => setShowAdminAnalytics(true)}
-                    style={({ pressed }) => [styles.pillBtn, styles.pillBtnAdmin, pressed && { opacity: 0.7 }]}
-                  >
-                    <Text style={styles.pillBtnTextAdmin}>ADMIN</Text>
-                  </Pressable>
-                ) : null}
-                <Pressable
-                  onPress={() => setShowAccount(true)}
-                  style={({ pressed }) => [styles.pillBtn, account ? styles.pillBtnAccent : styles.pillBtnDim, pressed && { opacity: 0.7 }]}
-                >
-                  <Text style={account ? styles.pillBtnTextAccent : styles.pillBtnTextDim}>
-                    {account ? `🪙 ${progression.coins} · LV${progression.level}` : 'SIGN IN'}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => setShowSettings(true)}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Settings"
-                  style={({ pressed }) => [styles.gearBtn, pressed && { opacity: 0.7, transform: [{ rotate: '30deg' }] }]}
-                >
-                  <Text style={styles.gearIcon}>{'\u2699\uFE0E'}</Text>
-                </Pressable>
+              <View style={styles.statusPill}>
+                <View style={styles.statusDot} />
+                <Text style={styles.statusText}>READY</Text>
               </View>
             </View>
 
@@ -229,6 +247,9 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
 
             {/* Direct Social & Command Deck */}
             {renderSocialDeck(true)}
+
+            {/* Center/Lower Utility Controls (Settings, Account, Guide — clear of status bar) */}
+            {renderUtilityDock(true)}
 
             {/* Action Buttons */}
             <View style={styles.actionGroup}>
@@ -292,7 +313,7 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
       ) : (
         /* Portrait layout: 100% viewport single screen */
         <View style={styles.portraitRoot}>
-          {/* Top Header Bar */}
+          {/* Non-interactive Top Banner (safe from status bar touch zone) */}
           <View style={styles.topBar}>
             <View>
               <View style={styles.titleRow}>
@@ -301,33 +322,9 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
               </View>
               <Text style={styles.gameSubtitle}>AIRBASE ALPHA // SUPERSONIC DOGFIGHT</Text>
             </View>
-
-            <View style={styles.topPillRow}>
-              {account?.isAdmin ? (
-                <Pressable
-                  onPress={() => setShowAdminAnalytics(true)}
-                  style={({ pressed }) => [styles.pillBtn, styles.pillBtnAdmin, pressed && { opacity: 0.7 }]}
-                >
-                  <Text style={styles.pillBtnTextAdmin}>ADMIN</Text>
-                </Pressable>
-              ) : null}
-              <Pressable
-                onPress={() => setShowAccount(true)}
-                style={({ pressed }) => [styles.pillBtn, account ? styles.pillBtnAccent : styles.pillBtnDim, pressed && { opacity: 0.7 }]}
-              >
-                <Text style={account ? styles.pillBtnTextAccent : styles.pillBtnTextDim}>
-                  {account ? `🪙 ${progression.coins} · LV${progression.level}` : 'SIGN IN'}
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setShowSettings(true)}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Settings"
-                style={({ pressed }) => [styles.gearBtn, pressed && { opacity: 0.7, transform: [{ rotate: '30deg' }] }]}
-              >
-                <Text style={styles.gearIcon}>{'\u2699\uFE0E'}</Text>
-              </Pressable>
+            <View style={styles.statusPill}>
+              <View style={styles.statusDot} />
+              <Text style={styles.statusText}>READY</Text>
             </View>
           </View>
 
@@ -351,10 +348,6 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
             <Pressable onPress={rollCallsign} style={({ pressed }) => [styles.rerollBtn, pressed && { opacity: 0.6 }]}>
               <Text style={styles.rerollText}>REROLL</Text>
             </Pressable>
-            <View style={styles.statusPill}>
-              <View style={styles.statusDot} />
-              <Text style={styles.statusText}>READY</Text>
-            </View>
           </View>
 
           {/* Direct Social & Command Deck */}
@@ -369,6 +362,9 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
               style={{ flex: 1 }}
             />
           </View>
+
+          {/* Center/Lower Utility Bar (Settings, Coins/Profile, Guide — comfortable thumb zone) */}
+          {renderUtilityDock(false)}
 
           {/* Action Command Deck */}
           <View style={styles.actionGroup}>
@@ -525,17 +521,20 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
   );
 }
 
+const TOP_SAFE_PAD = Platform.OS === 'android' ? Math.max(26, (StatusBar.currentHeight ?? 24) + 6) : 20;
+
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: '#040914',
     paddingHorizontal: 12,
-    paddingTop: 8,
-    paddingBottom: 10,
+    paddingTop: TOP_SAFE_PAD,
+    paddingBottom: 14,
   },
   screenLandscape: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingTop: TOP_SAFE_PAD * 0.75,
+    paddingBottom: 10,
   },
   portraitRoot: {
     flex: 1,
@@ -593,6 +592,30 @@ const styles = StyleSheet.create({
     fontSize: 8,
     fontWeight: '800',
     letterSpacing: 1,
+  },
+  utilityDock: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginVertical: 4,
+  },
+  utilBtn: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: 8,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+  },
+  gearIconSmall: {
+    color: '#00e5ff',
+    fontSize: 15,
+    lineHeight: 17,
+    fontWeight: '900',
   },
   topPillRow: {
     flexDirection: 'row',
