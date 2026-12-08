@@ -1,5 +1,5 @@
 import { Image as RNImage } from 'react-native';
-import { BlendMode, matchFont, PaintStyle, Skia, SkCanvas, SkFont, SkImage, SkPaint, SkPath, SkRect, StrokeCap, TileMode } from '@shopify/react-native-skia';
+import { BlendMode, FilterMode, matchFont, MipmapMode, PaintStyle, Skia, SkCanvas, SkFont, SkImage, SkPaint, SkPath, SkRect, SkRSXform, StrokeCap, TileMode } from '@shopify/react-native-skia';
 import { PLANES } from '../sim/planes';
 import { Cloud, GameEvent, isTeamMode, MapId, Missile, PickupKind, Plane, PlaneType, World } from '../sim/types';
 import { MAPS, MapPalette } from '../sim/maps';
@@ -2148,7 +2148,10 @@ function drawCloudGroundShadows(
       const sx = cl.x + mesh.shadowOffset.x;
       const sy = cl.y + mesh.shadowOffset.y;
       for (const st of mesh.stamps) {
-        const sprite = getCloudSpriteByKind(st.kind);
+        const pair = st.kind === 'wispy'
+          ? { main: tornadoSprites.cloudWispy, shadow: tornadoSprites.cloudWispyShadow }
+          : { main: tornadoSprites.cloudCumulus, shadow: tornadoSprites.cloudCumulusShadow };
+        const sprite = pair.shadow ?? pair.main;
         if (!sprite) continue;
         const origX = cl.x + st.ox;
         const origY = cl.y + st.oy;
@@ -2162,7 +2165,7 @@ function drawCloudGroundShadows(
           st.deg + disp.rot,
           st.mirrorY,
           st.alpha * 0.2,
-          c.p.cloudSpriteShadow,
+          pair.shadow ? c.p.tornadoSprite : c.p.cloudSpriteShadow,
         );
       }
     }
@@ -2363,7 +2366,9 @@ const tornadoSprites: {
   whirlOcean: LoadedSprite | null;
   whirlLand: LoadedSprite | null;
   cloudCumulus: LoadedSprite | null;
+  cloudCumulusShadow: LoadedSprite | null;
   cloudWispy: LoadedSprite | null;
+  cloudWispyShadow: LoadedSprite | null;
   missileBody: LoadedSprite | null;
   missileFlame: LoadedSprite | null;
   missileSmoke: LoadedSprite | null;
@@ -2399,7 +2404,9 @@ const tornadoSprites: {
   whirlOcean: null,
   whirlLand: null,
   cloudCumulus: null,
+  cloudCumulusShadow: null,
   cloudWispy: null,
+  cloudWispyShadow: null,
   missileBody: null,
   missileFlame: null,
   missileSmoke: null,
@@ -2473,6 +2480,117 @@ function pickDamagedPartSprite(f: { part?: JetPartKind; color?: string }): Loade
   }
 }
 
+const ATLAS_SAMPLING = { filter: FilterMode.Linear, mipmap: MipmapMode.Linear };
+const bulletSrcBatch: SkRect[] = [];
+const bulletDstBatch: SkRSXform[] = [];
+const bulletXformPool: SkRSXform[] = [];
+const muzzleSrcBatch: SkRect[] = [];
+const muzzleDstBatch: SkRSXform[] = [];
+const muzzleXformPool: SkRSXform[] = [];
+
+function getPooledXform(pool: SkRSXform[], idx: number, scos: number, ssin: number, tx: number, ty: number): SkRSXform {
+  let xf = pool[idx];
+  if (!xf) {
+    xf = Skia.RSXform(scos, ssin, tx, ty);
+    pool[idx] = xf;
+  } else {
+    xf.set(scos, ssin, tx, ty);
+  }
+  return xf;
+}
+
+interface LabelSprite {
+  img: SkImage;
+  src: SkRect;
+  w: number;
+  h: number;
+  baseY: number;
+}
+const labelSpriteCache = new Map<string, LabelSprite | null>();
+
+function getLabelSprite(text: string, color: string, withShadow: boolean, font: SkFont, shadowPaint: SkPaint): LabelSprite | null {
+  const key = `${text}|${color}|${withShadow ? 1 : 0}`;
+  const hit = labelSpriteCache.get(key);
+  if (hit !== undefined) return hit;
+
+  const padX = 3;
+  const ascent = 12;
+  const descent = 4;
+  const tw = Math.ceil(font.measureText(text).width);
+  const w = Math.max(8, tw + padX * 2 + (withShadow ? 1 : 0));
+  const h = ascent + descent;
+  const surface = Skia.Surface.Make(w, h);
+  if (!surface) {
+    labelSpriteCache.set(key, null);
+    return null;
+  }
+  const sc = surface.getCanvas();
+  sc.clear(Skia.Color('transparent'));
+  if (withShadow) {
+    const sh = paint('#000000', 0, shadowPaint.getAlphaf?.() ?? 0.65);
+    sc.drawText(text, padX + 1, ascent + 1, sh, font);
+  }
+  const fillP = fillFor(color);
+  const prevA = fillP.getAlphaf();
+  fillP.setAlphaf(1);
+  sc.drawText(text, padX, ascent, fillP, font);
+  fillP.setAlphaf(prevA);
+  surface.flush();
+  const entry: LabelSprite = { img: surface.makeImageSnapshot(), src: Skia.XYWHRect(0, 0, w, h), w, h, baseY: ascent };
+  if (labelSpriteCache.size >= 120) {
+    const oldest = labelSpriteCache.keys().next().value;
+    if (oldest !== undefined) labelSpriteCache.delete(oldest);
+  }
+  labelSpriteCache.set(key, entry);
+  return entry;
+}
+
+function drawCachedLabel(
+  canvas: SkCanvas,
+  text: string,
+  centerX: number,
+  baselineY: number,
+  color: string,
+  withShadow: boolean,
+  alpha: number,
+  font: SkFont,
+  p: SkPaint,
+) {
+  const lbl = getLabelSprite(text, color, withShadow, font, p);
+  if (lbl) {
+    p.setAlphaf(alpha);
+    canvas.drawImageRect(
+      lbl.img,
+      lbl.src,
+      Skia.XYWHRect(centerX - lbl.w * 0.5, baselineY - lbl.baseY, lbl.w, lbl.h),
+      p,
+      false,
+    );
+    p.setAlphaf(1);
+  } else {
+    const tw = font.measureText(text).width;
+    const fillP = fillFor(color);
+    fillP.setAlphaf(alpha);
+    canvas.drawText(text, centerX - tw * 0.5, baselineY, fillP, font);
+    fillP.setAlphaf(1);
+  }
+}
+
+function bakeSpriteTint(src: LoadedSprite, color: string, maxPx = 192): LoadedSprite | null {
+  const scale = Math.min(1, maxPx / Math.max(1, src.img.width(), src.img.height()));
+  const dw = Math.max(16, Math.round(src.img.width() * scale));
+  const dh = Math.max(16, Math.round(src.img.height() * scale));
+  const surface = Skia.Surface.Make(dw, dh);
+  if (!surface) return null;
+  const sc = surface.getCanvas();
+  sc.clear(Skia.Color('transparent'));
+  const tp = paint('#ffffff');
+  tp.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color(color), BlendMode.SrcIn));
+  sc.drawImageRect(src.img, src.src, Skia.XYWHRect(0, 0, dw, dh), tp, true);
+  surface.flush();
+  return { img: surface.makeImageSnapshot(), src: Skia.XYWHRect(0, 0, dw, dh) };
+}
+
 async function loadSkiaSprite(mod: number): Promise<LoadedSprite | null> {
   try {
     const resolved = RNImage.resolveAssetSource(mod);
@@ -2492,8 +2610,14 @@ export function warmTornadoSprites(): void {
   loadSkiaSprite(require('../../assets/tornado_funnel.png')).then((s) => { tornadoSprites.funnel = s; });
   loadSkiaSprite(require('../../assets/tornado_whirl_ocean.png')).then((s) => { tornadoSprites.whirlOcean = s; });
   loadSkiaSprite(require('../../assets/tornado_whirl_land.png')).then((s) => { tornadoSprites.whirlLand = s; });
-  loadSkiaSprite(require('../../assets/cloud_cumulus.png')).then((s) => { tornadoSprites.cloudCumulus = s; });
-  loadSkiaSprite(require('../../assets/cloud_wispy.png')).then((s) => { tornadoSprites.cloudWispy = s; });
+  loadSkiaSprite(require('../../assets/cloud_cumulus.png')).then((s) => {
+    tornadoSprites.cloudCumulus = s;
+    if (s) tornadoSprites.cloudCumulusShadow = bakeSpriteTint(s, '#040d1d', 160);
+  });
+  loadSkiaSprite(require('../../assets/cloud_wispy.png')).then((s) => {
+    tornadoSprites.cloudWispy = s;
+    if (s) tornadoSprites.cloudWispyShadow = bakeSpriteTint(s, '#040d1d', 160);
+  });
   loadSkiaSprite(require('../../assets/missile_body.png')).then((s) => { tornadoSprites.missileBody = s; });
   loadSkiaSprite(require('../../assets/missile_flame.png')).then((s) => { tornadoSprites.missileFlame = s; });
   loadSkiaSprite(require('../../assets/missile_smoke.png')).then((s) => { tornadoSprites.missileSmoke = s; });
@@ -3119,8 +3243,10 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
   const bStyles = getBulletStyles();
   const mStyles = getMissileStyles();
 
-  // Bullets: Photographic tracer rounds & energetic bolts per aircraft (fallback to vector tracers)
+  // Bullets: Photographic tracer rounds & energetic bolts per aircraft (batched via drawAtlas)
   const cannonAtlasImg = tornadoSprites.cannonAtlas?.img ?? null;
+  bulletSrcBatch.length = 0;
+  bulletDstBatch.length = 0;
   for (const b of w.bullets) {
     const bx = b.x + b.vx * ex;
     const by = b.y + b.vy * ex;
@@ -3135,14 +3261,15 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       const styleRow = CANNON_STYLE_ROW[ownerKind];
       const tier = b.flak || (b.dmg ?? 0) >= 11 ? 1 : 0;
       const halfW = 14 + bs.radius * 2.1;
-      const halfH = 7 + bs.radius * 1.05;
-      const deg = (Math.atan2(bDirY, bDirX) * 180) / Math.PI;
-      canvas.save();
-      canvas.translate(bx - bDirX * (halfW * 0.48), by - bDirY * (halfW * 0.48));
-      canvas.rotate(deg, 0, 0);
-      canvas.scale(halfW, halfH);
-      canvas.drawImageRect(cannonAtlasImg, CANNON_CELL_RECTS[styleRow][tier], UNIT_SPRITE_DST, c.p.tornadoSprite, true);
-      canvas.restore();
+      const cx = bx - bDirX * (halfW * 0.48);
+      const cy = by - bDirY * (halfW * 0.48);
+      const uScale = (halfW * 2) / 256;
+      const scos = uScale * bDirX;
+      const ssin = uScale * bDirY;
+      bulletSrcBatch.push(CANNON_CELL_RECTS[styleRow][tier]);
+      bulletDstBatch.push(
+        getPooledXform(bulletXformPool, bulletDstBatch.length, scos, ssin, cx - scos * 128 + ssin * 64, cy - ssin * 128 - scos * 64),
+      );
       continue;
     }
 
@@ -3154,6 +3281,9 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     // 2) Incandescent projectile core + white-hot tip
     canvas.drawLine(bx - bDirX * 7, by - bDirY * 7, bx + bDirX * 3.5, by + bDirY * 3.5, bs.hot);
     canvas.drawCircle(bx + bDirX * 2.5, by + bDirY * 2.5, bs.radius * 0.36, bs.white);
+  }
+  if (cannonAtlasImg && bulletDstBatch.length > 0) {
+    canvas.drawAtlas(cannonAtlasImg, bulletSrcBatch, bulletDstBatch, c.p.tornadoSprite, undefined, undefined, ATLAS_SAMPLING);
   }
 
   // Missiles: Per-flight tactical guided ordnance with sleek airframe, canards, fins & thruster cone
@@ -3226,22 +3356,41 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     drawPlane(canvas, fj.type, fj.x, fj.y, fj.angle, fallScale, '#334155', 0.25, time, bank, false, 0.2, 7);
   }
 
-  // Planes: shadows first so they never cover another plane.
+  // Planes: single pass to collect visible planes, ace ID, myTeam, and landing rearm planes
   const ART_SCALE = 1.25; // artwork is drawn a bit larger than the hit radius
-  const topKills = Math.max(0, ...w.planes.map((p) => p.kills));
-  const aceId = topKills >= 2 ? w.planes.find((p) => p.kills === topKills && w.planes.filter((q) => q.kills === topKills).length === 1)?.id : null;
-
+  let topKills = 0;
+  let topKillerId: string | null = null;
+  let topKillerTied = false;
+  let myTeam: number | undefined;
+  const visiblePlanes: { p: Plane; pose: { x: number; y: number; angle: number } }[] = [];
+  const rearmingPlanes: { p: Plane; pose: { x: number; y: number; angle: number } }[] = [];
   for (const p of w.planes) {
+    if (p.id === s.myId) myTeam = p.team;
+    if (p.kills > topKills) {
+      topKills = p.kills;
+      topKillerId = p.id;
+      topKillerTied = false;
+    } else if (p.kills === topKills && topKills > 0) {
+      topKillerTied = true;
+    }
     if (!p.alive) continue;
     const pose = s.pose(p);
     if (!visible(pose.x, pose.y, 80)) continue;
+    const vp = { p, pose };
+    visiblePlanes.push(vp);
+    if (p.landing) rearmingPlanes.push(vp);
+  }
+  const aceId = topKills >= 2 && !topKillerTied ? topKillerId : null;
+
+  for (const { p, pose } of visiblePlanes) {
     drawPlaneShadow(canvas, p.type, pose.x, pose.y, pose.angle, PLANES[p.type].radius * ART_SCALE, p.bank ?? 0);
   }
 
-  for (const p of w.planes) {
-    if (!p.alive) continue;
-    const pose = s.pose(p);
-    if (!visible(pose.x, pose.y, 80)) continue;
+  muzzleSrcBatch.length = 0;
+  muzzleDstBatch.length = 0;
+  const teamCombatMode = isTeamMode(w.config.mode);
+
+  for (const { p, pose } of visiblePlanes) {
     const st = PLANES[p.type];
     const protectedBlink = w.time < p.spawnProtectUntil && Math.floor(time * 10) % 2 === 0;
     if (p.id === s.myId) {
@@ -3461,22 +3610,27 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
         const isTwin = p.perk?.kind === 'twin_vulcan' && w.time < p.perk.until;
         const wpnLv = Math.max(1, Math.min(4, (p.weaponLevel ?? 1) + (isTwin ? 1 : 0)));
         const drawBlast = (mx: number, my: number, scaleM = 1) => {
-          canvas.save();
-          canvas.translate(mx, my);
-          canvas.rotate((pose.angle * 180) / Math.PI, 0, 0);
           if (cannonAtlasImg) {
             const styleRow = CANNON_STYLE_ROW[p.type];
             const mHalfW = 16 * scaleM;
-            const mHalfH = 8.5 * scaleM;
-            canvas.translate(mHalfW * 0.52, 0);
-            canvas.scale(mHalfW, mHalfH);
-            canvas.drawImageRect(cannonAtlasImg, CANNON_CELL_RECTS[styleRow][3], UNIT_SPRITE_DST, c.p.tornadoSprite, true);
-          } else {
-            canvas.scale(scaleM, scaleM);
-            canvas.drawCircle(2, 0, 7, bs.outer);
-            canvas.drawPath(c.muzzleCone, bs.hot);
-            canvas.drawOval(Skia.XYWHRect(0, -1.6, 8, 3.2), bs.white);
+            const cx = mx + cosA * (mHalfW * 0.52);
+            const cy = my + sinA * (mHalfW * 0.52);
+            const uScale = (mHalfW * 2) / 256;
+            const scos = uScale * cosA;
+            const ssin = uScale * sinA;
+            muzzleSrcBatch.push(CANNON_CELL_RECTS[styleRow][3]);
+            muzzleDstBatch.push(
+              getPooledXform(muzzleXformPool, muzzleDstBatch.length, scos, ssin, cx - scos * 128 + ssin * 64, cy - ssin * 128 - scos * 64),
+            );
+            return;
           }
+          canvas.save();
+          canvas.translate(mx, my);
+          canvas.rotate((pose.angle * 180) / Math.PI, 0, 0);
+          canvas.scale(scaleM, scaleM);
+          canvas.drawCircle(2, 0, 7, bs.outer);
+          canvas.drawPath(c.muzzleCone, bs.hot);
+          canvas.drawOval(Skia.XYWHRect(0, -1.6, 8, 3.2), bs.white);
           canvas.restore();
         };
 
@@ -3571,27 +3725,17 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     if (aceId && p.id === aceId) {
       const crownBob = Math.sin(time * 5) * 3;
       const crownY = pose.y - st.radius - 28 + crownBob;
-      const crownTxt = 'ACE';
-      const tw = c.smallFont.measureText(crownTxt).width;
-      c.p.spark.setAlphaf(0.95);
-      canvas.drawText(crownTxt, pose.x - tw / 2, crownY, c.p.spark, c.smallFont);
+      drawCachedLabel(canvas, 'ACE', pose.x, crownY, '#ffd23f', true, 0.95, c.smallFont, c.p.tornadoSprite);
     }
     if (p.nemesis && p.id !== s.myId) {
       const nemY = pose.y - st.radius - (aceId && p.id === aceId ? 40 : 30);
-      const nemTxt = 'NEMESIS';
-      const ntw = c.smallFont.measureText(nemTxt).width;
-      const nemP = fillFor('#fb7185');
-      canvas.drawText(nemTxt, pose.x - ntw / 2 + 1, nemY + 1, c.p.textShadow, c.smallFont);
-      canvas.drawText(nemTxt, pose.x - ntw / 2, nemY, nemP, c.smallFont);
+      drawCachedLabel(canvas, 'NEMESIS', pose.x, nemY, '#fb7185', true, 1, c.smallFont, c.p.tornadoSprite);
     }
     if (p.id !== s.myId) {
-      const tw = c.smallFont.measureText(p.name).width;
-      const nameP = p.nemesis ? fillFor('#fecdd3') : c.p.text;
-      canvas.drawText(p.name, pose.x - tw / 2 + 1, pose.y - st.radius - 19, c.p.textShadow, c.smallFont);
-      canvas.drawText(p.name, pose.x - tw / 2, pose.y - st.radius - 20, nameP, c.smallFont);
+      const nameCol = p.nemesis ? '#fecdd3' : '#f1f5f9';
+      drawCachedLabel(canvas, p.name, pose.x, pose.y - st.radius - 20, nameCol, true, 1, c.smallFont, c.p.tornadoSprite);
 
-      const myTeam = w.planes.find((q) => q.id === s.myId)?.team;
-      const isEnemy = !isTeamMode(w.config.mode) || myTeam === undefined || p.team !== myTeam;
+      const isEnemy = !teamCombatMode || myTeam === undefined || p.team !== myTeam;
       if (isEnemy) {
         const extraY = (aceId && p.id === aceId ? 10 : 0) + (p.nemesis ? 12 : 0);
         const markY = pose.y - st.radius - (34 + extraY);
@@ -3603,6 +3747,9 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
         canvas.restore();
       }
     }
+  }
+  if (cannonAtlasImg && muzzleDstBatch.length > 0) {
+    canvas.drawAtlas(cannonAtlasImg, muzzleSrcBatch, muzzleDstBatch, c.p.tornadoSprite, undefined, undefined, ATLAS_SAMPLING);
   }
 
   // Flapping sky birds (curved feathered gulls/hawks; hitting one blasts fire & slows the plane)
@@ -3711,8 +3858,14 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     }
   }
 
-  // Effects
+  // Effects (viewport-culled so off-screen explosions/smoke never burn GPU fill-rate)
   for (const f of fx.list) {
+    const cullPad =
+      f.kind === 'flak' ? 340 :
+      f.kind === 'boom' ? 240 :
+      f.kind === 'smallboom' || f.kind === 'groundShockwave' || f.kind === 'shockwave' ? (f.radius ?? 125) + 80 :
+      (f.radius ?? 24) * 3 + 48;
+    if (!visible(f.x, f.y, cullPad)) continue;
     const t = f.age / f.life;
     if (f.kind === 'cloudVapor') {
       const alpha = Math.max(0, (1 - t) * 0.22);
@@ -4025,13 +4178,7 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       c.p.spark.setAlphaf(1);
     } else if (f.kind === 'dmgText' && f.text) {
       const alpha = Math.max(0, 1 - (t * t));
-      const font = c.smallFont;
-      const tw = font.measureText(f.text).width;
-      const pText = fillFor(f.color ?? '#ffffff');
-      pText.setAlphaf(alpha);
-      c.p.textShadow.setAlphaf(alpha * 0.7);
-      canvas.drawText(f.text, f.x - tw / 2 + 1, f.y + 1, c.p.textShadow, font);
-      canvas.drawText(f.text, f.x - tw / 2, f.y, pText, font);
+      drawCachedLabel(canvas, f.text, f.x, f.y, f.color ?? '#ffffff', true, alpha, c.smallFont, c.p.tornadoSprite);
     } else if (tornadoSprites.explosionBurst) {
       // Photographic mid-air shrapnel explosion burst + HDR glow flash & trailing soot collar
       const isBoom = f.kind === 'boom';
@@ -4147,9 +4294,7 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
   }
 
   // Landing & Progressive Rearm / Hull Repair ring around planes parked on the runway
-  for (const p of w.planes) {
-    if (!p.alive || !p.landing) continue;
-    const pose = s.pose(p);
+  for (const { p, pose } of rearmingPlanes) {
     const mFrac = Math.min(1, p.missiles / REARM_MISSILES);
     const hFrac = Math.min(1, p.hp / Math.max(1, PLANES[p.type].hp));
     const frac = Math.min(mFrac, hFrac);

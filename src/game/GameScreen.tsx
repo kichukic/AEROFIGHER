@@ -1,6 +1,7 @@
-import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Canvas, createPicture, Picture, SkPicture } from '@shopify/react-native-skia';
+import { useSharedValue } from 'react-native-reanimated';
 import { useKeepAwake } from 'expo-keep-awake';
 import { finishMatch, leaveToHome, useApp } from '../store/app';
 import { GameEvent, IDLE_INPUT, Input } from '../sim/types';
@@ -49,12 +50,25 @@ interface GameCanvasHandle {
   setPicture: (pic: SkPicture) => void;
 }
 
-/** Isolated canvas wrapper so picture updates never re-render GameScreen, Hud, or Controls. */
+/** Isolated canvas wrapper using an opaque SurfaceView + SharedValue Picture (zero per-frame React re-renders). */
 const GameCanvas = memo(
   forwardRef<GameCanvasHandle>(function GameCanvas(_props, ref) {
-    const [picture, setPicture] = useState<SkPicture | null>(null);
-    useImperativeHandle(ref, () => ({ setPicture }), []);
-    return <Canvas style={StyleSheet.absoluteFill}>{picture ? <Picture picture={picture} /> : null}</Canvas>;
+    const emptyPic = useMemo(() => createPicture(() => {}, { width: 1, height: 1 }), []);
+    const picture = useSharedValue<SkPicture>(emptyPic);
+    useImperativeHandle(
+      ref,
+      () => ({
+        setPicture: (pic: SkPicture) => {
+          picture.value = pic;
+        },
+      }),
+      [picture],
+    );
+    return (
+      <Canvas opaque style={StyleSheet.absoluteFill}>
+        <Picture picture={picture} />
+      </Canvas>
+    );
   }),
 );
 

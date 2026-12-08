@@ -448,9 +448,27 @@ const PNG_JETS: Record<PlaneType, Pt[]> = {
 };
 
 const PNG_SRC_RECT = Skia.XYWHRect(0, 0, 256, 256);
+interface PngPlaneEntry {
+  img: SkImage;
+  src: SkRect;
+  shadowImg: SkImage | null;
+  shadowSrc: SkRect;
+  hitImg: SkImage | null;
+}
 let pngSpritesLoading = false;
 let pngSpritesPromise: Promise<void> | null = null;
-const pngPlaneSprites: Partial<Record<PlaneType, SkImage>> = {};
+const pngPlaneSprites: Partial<Record<PlaneType, PngPlaneEntry>> = {};
+const damageDecalCache: Record<string, SkImage | null> = {};
+
+function bakeTintedPng(img: SkImage, src: SkRect, paint: SkPaint, targetPx: number): SkImage | null {
+  const surface = Skia.Surface.Make(targetPx, targetPx);
+  if (!surface) return null;
+  const sc = surface.getCanvas();
+  sc.clear(Skia.Color('transparent'));
+  sc.drawImageRect(img, src, Skia.XYWHRect(0, 0, targetPx, targetPx), paint, true);
+  surface.flush();
+  return surface.makeImageSnapshot();
+}
 
 async function decodePlanePng(type: PlaneType): Promise<void> {
   try {
@@ -458,7 +476,20 @@ async function decodePlanePng(type: PlaneType): Promise<void> {
     if (!resolved?.uri) return;
     const data = await Skia.Data.fromURI(resolved.uri);
     const img = data ? Skia.Image.MakeImageFromEncoded(data) : null;
-    if (img) pngPlaneSprites[type] = img;
+    if (img) {
+      const w = img.width();
+      const h = img.height();
+      const src = w === 256 && h === 256 ? PNG_SRC_RECT : Skia.XYWHRect(0, 0, w, h);
+      const shadowPx = Math.max(64, Math.round(w * 0.5));
+      const shadowImg = bakeTintedPng(img, src, getSpriteShadowPaint(), shadowPx);
+      pngPlaneSprites[type] = {
+        img,
+        src,
+        shadowImg,
+        shadowSrc: shadowImg ? Skia.XYWHRect(0, 0, shadowImg.width(), shadowImg.height()) : src,
+        hitImg: bakeTintedPng(img, src, getSpriteHitPaint(), w),
+      };
+    }
   } catch {
     // Fallback vector airframe remains active
   }
@@ -496,20 +527,18 @@ function getSpriteHitPaint(): SkPaint {
 /** Soft drop shadow (draw before all planes so shadows sit underneath). */
 export function drawPlaneShadow(canvas: SkCanvas, type: PlaneType, x: number, y: number, angle: number, scale: number, bank: number = 0) {
   if (!pngSpritesLoading) warmPlaneSprites();
-  const pngImg = pngPlaneSprites[type];
+  const entry = pngPlaneSprites[type];
   canvas.save();
   canvas.translate(x + scale * 0.7, y + scale * 1.0);
   canvas.rotate((angle * 180) / Math.PI, 0, 0);
   const bankFactor = 1 - Math.abs(bank) * 0.22;
-  if (pngImg) {
+  if (entry) {
     canvas.scale(scale * 0.96, scale * 0.96 * bankFactor);
-    canvas.drawImageRect(
-      pngImg,
-      Skia.XYWHRect(0, 0, pngImg.width(), pngImg.height()),
-      SPRITE_DST_RECT,
-      getSpriteShadowPaint(),
-      true,
-    );
+    if (entry.shadowImg) {
+      canvas.drawImageRect(entry.shadowImg, entry.shadowSrc, SPRITE_DST_RECT, spritePaint, true);
+    } else {
+      canvas.drawImageRect(entry.img, entry.src, SPRITE_DST_RECT, getSpriteShadowPaint(), true);
+    }
   } else {
     const t = paintsFor(type);
     canvas.scale(scale * 0.95, scale * 0.95 * bankFactor);
@@ -611,12 +640,8 @@ export function warmPlaneSprite(type: PlaneType, color: string): void {
   getPlaneSprite(type, color);
 }
 
-/** Draw multi-stage structural cracks, chipped wing/tail sections, exposed spars, loose flaps & sparks. */
-function drawAirframeDamage(
-  canvas: SkCanvas, d: Design, t: TypePaints, c: CommonPaints, acc: { fill: SkPaint; dark: SkPaint },
-  hpRatio: number, time: number, x: number, damageSeed: number,
-) {
-  const side = (damageSeed & 1) === 0 ? 1 : -1;
+/** Render static cracks, bullet holes, soot, canopy web & wing/tail notches into an offscreen cache. */
+function renderStaticDamageDecals(canvas: SkCanvas, d: Design, c: CommonPaints, tier: 1 | 2 | 3, side: 1 | -1) {
   const altSide = -side;
 
   // 1) Airframe-clipped cracks, soot streaks, bullet holes & burning fractures
@@ -639,7 +664,7 @@ function drawAirframeDamage(
   canvas.drawCircle(0.18, 0.56 * side, 0.075, c.scorchFill);
   canvas.drawOval(R(-0.28, 0.52 * side - 0.04, 0.36, 0.09), c.scorchFill);
 
-  if (hpRatio < 0.65) {
+  if (tier >= 2) {
     // Bullet impact perforations with trailing black soot streaks & bright metal rims
     const holes: [number, number, number][] = [
       [0.44, -0.09 * side, 0.036],
@@ -659,7 +684,7 @@ function drawAirframeDamage(
     canvas.drawLine(-0.08, 0.48 * altSide, -0.34, 0.42 * altSide, c.crackDark);
   }
 
-  if (hpRatio < 0.42) {
+  if (tier >= 3) {
     // Deep split fuselage spine fracture with glowing ember core
     const spine: [number, number, number, number][] = [
       [0.62, -0.05 * side, 0.28, 0.1 * side],
@@ -677,7 +702,7 @@ function drawAirframeDamage(
   canvas.restore();
 
   // 2) Cracked canopy glass web (< 65% HP)
-  if (hpRatio < 0.65) {
+  if (tier >= 2) {
     const cr = d.canopy;
     const cx = cr.x + cr.width * 0.45;
     const cy = cr.y + cr.height * (0.5 + 0.14 * side);
@@ -686,11 +711,10 @@ function drawAirframeDamage(
   }
 
   // 3) Torn missing wing chunk + exposed metallic internal ribs/spars (< 62% HP)
-  if (hpRatio < 0.62) {
+  if (tier >= 2) {
     canvas.save();
     canvas.scale(1, side);
     canvas.drawPath(c.wingNotchPath, c.cavityFill);
-    // Exposed snapped metal wing spars inside the torn wing cutout
     canvas.drawLine(-0.08, 0.72, -0.05, 1.06, c.sparLine);
     canvas.drawLine(-0.26, 0.72, -0.22, 1.04, c.sparLine);
     canvas.drawLine(-0.34, 0.85, 0.02, 0.9, c.crackMetal);
@@ -698,16 +722,57 @@ function drawAirframeDamage(
     canvas.restore();
   }
 
-  // 4) Sheared tail stabilizer tip + fluttering loose wing panel + electric sparks (< 42% HP)
-  if (hpRatio < 0.42) {
+  // 4) Sheared tail stabilizer tip (< 42% HP)
+  if (tier >= 3) {
     canvas.save();
     canvas.scale(1, altSide);
     canvas.drawPath(c.tailNotchPath, c.cavityFill);
     canvas.drawLine(-0.88, 0.38, -1.04, 0.56, c.sparLine);
     canvas.drawPath(c.tailNotchPath, c.crackDark);
     canvas.restore();
+  }
+}
 
-    // Fluttering cracked wing flap/panel oscillating rapidly in slipstream
+function getDamageDecalSprite(type: PlaneType, d: Design, c: CommonPaints, tier: 1 | 2 | 3, side: 1 | -1): SkImage | null {
+  const key = `${type}_${tier}_${side}`;
+  if (!(key in damageDecalCache)) {
+    const surface = Skia.Surface.Make(SPRITE_PX, SPRITE_PX);
+    if (!surface) {
+      damageDecalCache[key] = null;
+    } else {
+      const sc = surface.getCanvas();
+      sc.clear(Skia.Color('transparent'));
+      const pxPerUnit = SPRITE_PX / (SPRITE_HALF_UNITS * 2);
+      sc.save();
+      sc.translate(SPRITE_PX / 2, SPRITE_PX / 2);
+      sc.scale(pxPerUnit, pxPerUnit);
+      renderStaticDamageDecals(sc, d, c, tier, side);
+      sc.restore();
+      surface.flush();
+      damageDecalCache[key] = surface.makeImageSnapshot();
+    }
+  }
+  return damageDecalCache[key];
+}
+
+/** Draw multi-stage structural cracks, chipped wing/tail sections, exposed spars, loose flaps & sparks. */
+function drawAirframeDamage(
+  canvas: SkCanvas, type: PlaneType, d: Design, t: TypePaints, c: CommonPaints, color: string,
+  hpRatio: number, time: number, x: number, damageSeed: number,
+) {
+  const side: 1 | -1 = (damageSeed & 1) === 0 ? 1 : -1;
+  const tier: 1 | 2 | 3 = hpRatio < 0.42 ? 3 : hpRatio < 0.65 ? 2 : 1;
+
+  const decal = getDamageDecalSprite(type, d, c, tier, side);
+  if (decal) {
+    canvas.drawImageRect(decal, SPRITE_SRC_RECT, SPRITE_DST_RECT, spritePaint, true);
+  } else {
+    renderStaticDamageDecals(canvas, d, c, tier, side);
+  }
+
+  // Fluttering cracked wing flap & short-circuit sparks remain live-animated (< 42% HP)
+  if (tier >= 3) {
+    const acc = accentFor(color);
     const flutter = Math.sin(time * 42 + x * 0.3 + damageSeed) * 18;
     canvas.save();
     canvas.translate(-0.22, 0.62 * side);
@@ -717,7 +782,6 @@ function drawAirframeDamage(
     canvas.drawPath(c.looseFlapPath, c.crackDark);
     canvas.restore();
 
-    // Intermittent short-circuit electric sparks snapping out of broken engine/wing
     const pulse = Math.sin(time * 36 + damageSeed * 2.1);
     if (pulse > 0.25) {
       const zapX = -0.35 + (pulse - 0.25) * 0.15;
@@ -735,11 +799,10 @@ export function drawPlane(
   hpRatio: number = 1, damageSeed: number = 0,
 ) {
   if (!pngSpritesLoading) warmPlaneSprites();
-  const pngImg = pngPlaneSprites[type];
+  const entry = pngPlaneSprites[type];
   const t = paintsFor(type);
   const d = t.d;
   const c = getCommon();
-  const acc = accentFor(color);
 
   canvas.save();
   canvas.translate(x, y);
@@ -748,7 +811,7 @@ export function drawPlane(
   canvas.scale(scale, scale * bankFactor);
 
   // Jet flame behind everything (aligned to PNG nozzles when PNG sprite is active)
-  const jets = pngImg ? PNG_JETS[type] : d.jets;
+  const jets = entry ? PNG_JETS[type] : d.jets;
   const flicker = 0.85 + Math.sin(time * 45 + x) * 0.15;
   for (const [jx, jy] of jets) {
     const len = (0.3 + throttle * 0.6) * flicker;
@@ -761,11 +824,8 @@ export function drawPlane(
   }
 
   // Primary PNG jet sprite (falls back to offscreen vector sprite until async decode completes)
-  if (pngImg) {
-    const srcRect = pngImg.width() === 256 && pngImg.height() === 256
-      ? PNG_SRC_RECT
-      : Skia.XYWHRect(0, 0, pngImg.width(), pngImg.height());
-    canvas.drawImageRect(pngImg, srcRect, SPRITE_DST_RECT, spritePaint, true);
+  if (entry) {
+    canvas.drawImageRect(entry.img, entry.src, SPRITE_DST_RECT, spritePaint, true);
   } else {
     const sprite = getPlaneSprite(type, color);
     if (sprite) {
@@ -775,21 +835,22 @@ export function drawPlane(
     }
   }
 
-  // Progressive battle damage overlay (cracks, chipped wings, loose flaps, canopy web & sparks)
+  // Progressive battle damage overlay (cached static cracks/holes/notches + live sparks/flaps)
   if (hpRatio < 0.88) {
-    drawAirframeDamage(canvas, d, t, c, acc, hpRatio, time, x, damageSeed);
+    drawAirframeDamage(canvas, type, d, t, c, color, hpRatio, time, x, damageSeed);
   }
 
   // 9) Sky Force Wingtip Navigation Strobes (Cyan on starboard, Red on port)
   const strobe = Math.floor(time * 5) % 2 === 0;
   if (strobe) {
-    const wy = pngImg ? 0.94 : 1.05;
+    const wy = entry ? 0.94 : 1.05;
     canvas.drawCircle(-0.32, wy, 0.055, c.strobeCyan);
     canvas.drawCircle(-0.32, -wy, 0.055, c.strobeRed);
   }
 
   // 9) Propellers (only when vector fallback uses props)
-  if (!pngImg) {
+  if (!entry) {
+    const acc = accentFor(color);
     for (const [px, py] of d.props) {
       const span = d.propSpan;
       canvas.drawOval(R(px - 0.03, py - span, 0.07, span * 2), c.propDisc);
@@ -802,13 +863,12 @@ export function drawPlane(
     }
   }
 
-  // 10) Damage hit flash
+  // 10) Damage hit flash (uses pre-baked white silhouette when available)
   if (isHit) {
-    if (pngImg) {
-      const srcRect = pngImg.width() === 256 && pngImg.height() === 256
-        ? PNG_SRC_RECT
-        : Skia.XYWHRect(0, 0, pngImg.width(), pngImg.height());
-      canvas.drawImageRect(pngImg, srcRect, SPRITE_DST_RECT, getSpriteHitPaint(), true);
+    if (entry?.hitImg) {
+      canvas.drawImageRect(entry.hitImg, entry.src, SPRITE_DST_RECT, spritePaint, true);
+    } else if (entry) {
+      canvas.drawImageRect(entry.img, entry.src, SPRITE_DST_RECT, getSpriteHitPaint(), true);
     } else {
       canvas.drawPath(d.silhouette, c.hitFlash);
     }
