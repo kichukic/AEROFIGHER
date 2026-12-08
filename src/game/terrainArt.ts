@@ -1,4 +1,6 @@
+import { Image as RNImage } from 'react-native';
 import {
+  BlendMode,
   ClipOp,
   PaintStyle,
   SkCanvas,
@@ -7,6 +9,7 @@ import {
   SkImage,
   SkPaint,
   SkPath,
+  SkRect,
   StrokeCap,
   matchFont,
 } from '@shopify/react-native-skia';
@@ -85,6 +88,25 @@ function lcg(seed: number) {
 const terrainCache: Record<string, TerrainData> = {};
 const groundImgCache: Record<string, SkImage | null> = {};
 const treesImgCache: Record<string, SkImage | null> = {};
+const TREE_UNIT_DST = Skia.XYWHRect(-1, -1, 2, 2);
+let treeSprite: { img: SkImage; src: SkRect } | null = null;
+let treeSpriteLoading = false;
+
+export function warmTreeSprite(): void {
+  if (treeSpriteLoading) return;
+  treeSpriteLoading = true;
+  const resolved = RNImage.resolveAssetSource(require('../../assets/tree_oak.png'));
+  if (!resolved?.uri) return;
+  Skia.Data.fromURI(resolved.uri)
+    .then((data) => {
+      const img = data ? Skia.Image.MakeImageFromEncoded(data) : null;
+      if (!img) return;
+      treeSprite = { img, src: Skia.XYWHRect(0, 0, img.width(), img.height()) };
+      // Force re-rasterization of cached terrain tree layer with the loaded PNG sprite
+      for (const k of Object.keys(treesImgCache)) delete treesImgCache[k];
+    })
+    .catch(() => {});
+}
 const cachedImagePaint = Skia.Paint();
 const TERRAIN_RASTER_SCALE = 0.5;
 
@@ -113,6 +135,7 @@ function rasterizeToImage(
 
 /** Pre-rasterize ground & trees for a map before frame 1 so match spawn has zero hitch. */
 export function warmTerrainCache(mapId: MapId, arenaW: number, arenaH: number, palette: MapPalette): void {
+  warmTreeSprite();
   const key = `${mapId}_${arenaW}_${arenaH}`;
   const terrain = getTerrain(mapId, arenaW, arenaH);
   if (!(key in groundImgCache)) {
@@ -362,6 +385,8 @@ interface TerrainPaints {
   stumpScorch: SkPaint;
   stumpWood: SkPaint;
   stumpSplinter: SkPaint;
+  treeSpriteCanopy: SkPaint;
+  treeSpriteShadow: SkPaint;
 }
 
 let paints: TerrainPaints | null = null;
@@ -414,6 +439,12 @@ function getPaints(): TerrainPaints {
     stumpScorch: paint('#0c0a09', 0, 0.58),
     stumpWood: paint('#d6b37c', 0, 0.95),
     stumpSplinter: paint('#926c3e', 2, 0.9),
+    treeSpriteCanopy: paint('#ffffff'),
+    treeSpriteShadow: (() => {
+      const sp = paint('#ffffff', 0, 0.34);
+      sp.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color('#041007'), BlendMode.SrcIn));
+      return sp;
+    })(),
   };
   return paints;
 }
@@ -637,7 +668,43 @@ export function drawTrees(
   _mapId: MapId,
   shatteredIds?: Set<number>,
 ) {
+  if (!treeSpriteLoading) warmTreeSprite();
   const p = getPaints();
+
+  // Render photographic top-down oak tree sprites + matching cast shadows when decoded
+  if (treeSprite) {
+    const { img, src } = treeSprite;
+    for (let i = 0; i < trees.length; i++) {
+      if (shatteredIds?.has(i)) continue;
+      const t = trees[i];
+      if (!visible(t.x, t.y, t.r + 35)) continue;
+      const rot = (i * 137.5) % 360;
+      const flipX = i % 2 === 0 ? 1 : -1;
+      const sr = t.r * 1.18;
+      canvas.save();
+      canvas.translate(t.x + t.r * 0.3, t.y + t.r * 0.42);
+      canvas.rotate(rot, 0, 0);
+      canvas.scale(sr * flipX, sr);
+      canvas.drawImageRect(img, src, TREE_UNIT_DST, p.treeSpriteShadow, true);
+      canvas.restore();
+    }
+    for (let i = 0; i < trees.length; i++) {
+      if (shatteredIds?.has(i)) continue;
+      const t = trees[i];
+      if (!visible(t.x, t.y, t.r + 35)) continue;
+      const rot = (i * 137.5) % 360;
+      const flipX = i % 2 === 0 ? 1 : -1;
+      const cr = t.r * 1.28;
+      canvas.save();
+      canvas.translate(t.x, t.y);
+      canvas.rotate(rot, 0, 0);
+      canvas.scale(cr * flipX, cr);
+      canvas.drawImageRect(img, src, TREE_UNIT_DST, p.treeSpriteCanopy, true);
+      canvas.restore();
+    }
+    return;
+  }
+
   const isPalm = false;
   const isPine = false;
 
