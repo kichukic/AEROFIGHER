@@ -53,6 +53,8 @@ export const ROLL_DURATION = 0.38;
 export const ROLL_COOLDOWN = 4.0;
 export const REARM_DURATION = 5.0;
 export const REARM_MISSILES = 10;
+export const REARM_STEP = 0.5; // +1 missile every 0.5s (= 2 missiles per 1s)
+export const REARM_HEAL_RATE = 0.2; // +20% max HP per second while landed on runway
 export const REARM_DAMAGE_MULT = 0.15; // 85% damage reduction while landed & refilling missiles on runway
 export const DASH_TIME = 1.2;
 export const DASH_MULT = 1.75;
@@ -585,12 +587,14 @@ function stepPlane(w: World, p: Plane, input: Input, dt: number): void {
     triggerBarrelRoll(w, p);
   }
 
-  // Landing Track Rearm mechanic: fly onto the runway and release stick (or hold throttle < 0.55) for 5s to refill to 10 missiles.
-  // Enemies can attack you freely while landed on the strip; pushing stick >= 0.55 aborts and takes off immediately.
+  // Landing Track Rearm & Repair mechanic: fly onto the runway and release stick (or hold throttle < 0.55).
+  // Grants +2 missiles per second (+1 every 0.5s up to 10) AND revives HP smoothly (+20%/s), kept immediately if you take off early.
+  // You remain shootable by enemies (at reduced REARM_DAMAGE_MULT damage) and can still fire back; pushing stick >= 0.55 aborts immediately.
   const rw = getRunway(w.config);
   const onTrack = isOnRunway(p, rw, 12);
   const wantsLand = input.aim === null || input.throttle < 0.55;
-  if (onTrack && wantsLand && p.missiles < REARM_MISSILES && canStunFly && !p.isBot) {
+  const needsService = p.missiles < REARM_MISSILES || p.hp < stats.hp;
+  if (onTrack && wantsLand && needsService && canStunFly && !p.isBot) {
     p.landing = true;
     p.afterburnerActive = false;
     p.speed = Math.max(12, p.speed - stats.accel * 2.5 * dt);
@@ -601,20 +605,35 @@ function stepPlane(w: World, p: Plane, input: Input, dt: number): void {
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     p.bank = (p.bank ?? 0) * Math.max(0, 1 - dt * 10);
-    p.rearmProgress = (p.rearmProgress ?? 0) + dt;
-    if (p.rearmProgress >= REARM_DURATION) {
-      p.missiles = REARM_MISSILES;
+
+    const prevProg = p.rearmProgress ?? 0;
+    const nextProg = prevProg + dt;
+    p.rearmProgress = nextProg;
+
+    // Progressive missile refill: +1 missile every 0.5s (1s -> 2, 2s -> 4 ... 5s -> 10)
+    const prevTicks = Math.floor((prevProg + 1e-6) / REARM_STEP);
+    const nextTicks = Math.floor((nextProg + 1e-6) / REARM_STEP);
+    if (nextTicks > prevTicks && p.missiles < REARM_MISSILES) {
+      p.missiles = Math.min(REARM_MISSILES, p.missiles + (nextTicks - prevTicks));
+      w.events.push({ t: 'pickup', id: p.id, kind: 'missiles' });
+    }
+
+    // Revive health progressively while landed on the strip
+    if (p.hp < stats.hp) {
+      p.hp = Math.min(stats.hp, p.hp + stats.hp * REARM_HEAL_RATE * dt);
+    }
+
+    if (p.missiles >= REARM_MISSILES && p.hp >= stats.hp) {
       p.rearmProgress = 0;
       p.landing = false;
       p.speed = Math.max(stats.minSpeed * 1.15, 130);
       p.vx = Math.cos(p.angle) * p.speed;
       p.vy = Math.sin(p.angle) * p.speed;
-      w.events.push({ t: 'pickup', id: p.id, kind: 'missiles' });
       w.events.push({
         t: 'accolade',
         id: p.id,
-        title: 'REARMED! 🚀',
-        subtitle: `${REARM_MISSILES} Missiles Loaded`,
+        title: 'REARMED & REPAIRED!',
+        subtitle: `${REARM_MISSILES} Missiles · Full Hull`,
         color: '#ffd23f',
       });
     }

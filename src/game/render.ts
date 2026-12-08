@@ -2,7 +2,7 @@ import { matchFont, PaintStyle, Skia, SkCanvas, SkFont, SkPaint, SkPath, StrokeC
 import { PLANES } from '../sim/planes';
 import { Cloud, GameEvent, isTeamMode, MapId, Missile, PickupKind, Plane, PlaneType, World } from '../sim/types';
 import { MAPS, MapPalette } from '../sim/maps';
-import { findAutoFireTarget, findLockTarget, FLAG_RADIUS, getRunway, REARM_DURATION, REARM_MISSILES } from '../sim/world';
+import { findAutoFireTarget, findLockTarget, FLAG_RADIUS, getRunway, REARM_MISSILES } from '../sim/world';
 import { GameSession } from './session';
 import { drawPlane, drawPlaneShadow, planeScheme } from './planeArt';
 import { drawCachedGround, drawCachedTrees, drawShatteredStumps, getTerrain, ShatteredTreeStump } from './terrainArt';
@@ -1869,7 +1869,7 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     const hw = rw.width * 0.48;
     canvas.drawLine(-hl, -hw, hl, -hw, c.p.sparkStreak);
     canvas.drawLine(-hl, hw, hl, hw, c.p.sparkStreak);
-    canvas.drawText(`REARM 5s → ${REARM_MISSILES} MSL`, -64, hw + 16, rwPaint, c.smallFont);
+    canvas.drawText('REARM +2 MSL/s · +HP', -62, hw + 16, rwPaint, c.smallFont);
     canvas.restore();
     rwPaint.setAlphaf(1);
   }
@@ -2900,11 +2900,13 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     hmPaint.setAlphaf(1);
   }
 
-  // Landing & 5-second Rearm progress ring around planes parked on the runway
+  // Landing & Progressive Rearm / Hull Repair ring around planes parked on the runway
   for (const p of w.planes) {
-    if (!p.alive || !p.landing || !(p.rearmProgress && p.rearmProgress > 0)) continue;
+    if (!p.alive || !p.landing) continue;
     const pose = s.pose(p);
-    const frac = Math.min(1, p.rearmProgress / REARM_DURATION);
+    const mFrac = Math.min(1, p.missiles / REARM_MISSILES);
+    const hFrac = Math.min(1, p.hp / Math.max(1, PLANES[p.type].hp));
+    const frac = Math.min(mFrac, hFrac);
     const r = PLANES[p.type].radius + 14;
     // Faint runway defensive armor ring while rearming
     c.p.shield.setAlphaf(0.32);
@@ -2916,8 +2918,7 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       const a1 = -Math.PI / 2 + ((i + 1) / 24) * Math.PI * 2;
       canvas.drawLine(pose.x + Math.cos(a0) * r, pose.y + Math.sin(a0) * r, pose.x + Math.cos(a1) * r, pose.y + Math.sin(a1) * r, c.p.sparkStreak);
     }
-    const rem = Math.max(0, REARM_DURATION - p.rearmProgress).toFixed(1);
-    canvas.drawText(`REARM ${rem}s`, pose.x - 28, pose.y - r - 8, c.p.spark, c.smallFont);
+    canvas.drawText(`REARM ${p.missiles}/${REARM_MISSILES} · +HP`, pose.x - 42, pose.y - r - 8, c.p.spark, c.smallFont);
   }
 
   canvas.restore();

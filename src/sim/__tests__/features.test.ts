@@ -436,7 +436,7 @@ describe('auto afterburner & auto evasive barrel roll', () => {
 });
 
 describe('landing track missile refill', () => {
-  test('landing on runway for 5s refills missiles to 10 while remaining attackable', () => {
+  test('progressive refill gives 2 missiles at 1s, 4 at 2s, revives health, and remains shootable', () => {
     const w = createWorld(configFor('ffa', 'farmland'), two('fighter', 'fighter'));
     park(w);
     const rw = getRunway(w.config);
@@ -446,27 +446,46 @@ describe('landing track missile refill', () => {
     a.y = rw.y;
     a.angle = rw.angle;
     a.missiles = 0;
+    a.hp = 40;
 
-    // 2.5 seconds landed -> still rearming and takes enemy damage if attacked
-    for (let i = 0; i < 75; i++) step(w, { a: go({ aim: null, throttle: 0.3 }) });
+    // 1.0 second landed -> 2 missiles & health revives
+    for (let i = 0; i < 30; i++) step(w, { a: go({ aim: null, throttle: 0.3 }) });
     expect(a.landing).toBe(true);
-    expect(a.rearmProgress!).toBeGreaterThan(2.0);
-    expect(a.missiles).toBe(0);
+    expect(a.missiles).toBe(2);
+    expect(a.hp).toBeGreaterThan(55);
 
-    // Enemy shoots landed plane -> damage applies at greatly reduced REARM_DAMAGE_MULT
-    b.x = a.x + 150;
-    b.y = a.y;
+    // 2.0 seconds total -> 4 missiles
+    for (let i = 0; i < 30; i++) step(w, { a: go({ aim: null, throttle: 0.3 }) });
+    expect(a.missiles).toBe(4);
+
+    // Enemy in front of landed plane shoots it while landed plane shoots back -> both take hits
+    b.x = a.x + Math.cos(a.angle) * 200;
+    b.y = a.y + Math.sin(a.angle) * 200;
+    b.angle = a.angle + Math.PI;
+    b.vx = Math.cos(b.angle) * b.speed;
+    b.vy = Math.sin(b.angle) * b.speed;
+    b.rollUntil = 0;
+    b.rollCd = 10; // prevent auto barrel roll so landed gun shot lands cleanly
     const hpBefore = a.hp;
-    for (let i = 0; i < 15; i++) step(w, { a: go({ aim: null, throttle: 0.3 }), b: go({ aim: Math.PI, fire: true }) });
-    const landedDmg = hpBefore - a.hp;
-    expect(landedDmg).toBeGreaterThan(0);
-    expect(landedDmg).toBeLessThan(PLANES.fighter.bulletDamage);
+    const enemyHpBefore = b.hp;
+    const hitEvents: number[] = [];
+    for (let i = 0; i < 15; i++) {
+      step(w, { a: go({ aim: null, throttle: 0.3, fire: true }), b: go({ aim: a.angle + Math.PI, fire: true }) });
+      for (const ev of w.events) if (ev.t === 'hit' && ev.victim === 'a' && ev.dmg) hitEvents.push(ev.dmg);
+    }
+    expect(hitEvents.length).toBeGreaterThan(0);
+    expect(hitEvents[0]).toBeLessThan(PLANES.fighter.bulletDamage);
+    expect(a.hp).toBeLessThan(hpBefore + PLANES.fighter.hp * 0.12);
+    expect(b.hp).toBeLessThan(enemyHpBefore);
 
-    // Finish remaining time up to 5s -> refills to 10 missiles
-    for (let i = 0; i < 80 && a.missiles < REARM_MISSILES; i++) {
+    // Move enemy away & finish servicing -> refills to 10 missiles and full HP
+    b.x = 100;
+    b.y = 100;
+    for (let i = 0; i < 160 && a.landing; i++) {
       step(w, { a: go({ aim: null, throttle: 0.3 }) });
     }
     expect(a.missiles).toBe(REARM_MISSILES);
+    expect(a.hp).toBe(PLANES.fighter.hp);
     expect(a.landing).toBe(false);
   });
 
@@ -501,7 +520,7 @@ describe('landing track missile refill', () => {
     expect(landedLoss).toBeLessThan(airLoss * (REARM_DAMAGE_MULT + 0.1));
   });
 
-  test('pushing stick off aborts landing and resets progress', () => {
+  test('taking off early keeps partial missiles gained so far (e.g. 2s -> 4 missiles)', () => {
     const w = createWorld(configFor('ffa', 'ocean'), two('interceptor', 'fighter'));
     park(w);
     const rw = getRunway(w.config);
@@ -509,17 +528,21 @@ describe('landing track missile refill', () => {
     a.x = rw.x;
     a.y = rw.y;
     a.angle = rw.angle;
-    a.missiles = 1;
+    a.missiles = 0;
+    a.hp = PLANES.interceptor.hp * 0.5;
 
-    for (let i = 0; i < 30; i++) step(w, { a: go({ aim: null, throttle: 0.3 }) });
+    // Park 2 seconds -> 4 missiles and partial HP heal
+    for (let i = 0; i < 60; i++) step(w, { a: go({ aim: null, throttle: 0.3 }) });
     expect(a.landing).toBe(true);
-    expect(a.rearmProgress!).toBeGreaterThan(0.5);
+    expect(a.missiles).toBe(4);
+    expect(a.hp).toBeGreaterThan(PLANES.interceptor.hp * 0.8);
 
-    // Throttle up to abort takeoff
+    // Throttle up to take off early -> keeps all 4 missiles and healed HP!
     step(w, { a: go({ aim: 0, throttle: 0.9 }) });
     expect(a.landing).toBe(false);
     expect(a.rearmProgress).toBe(0);
-    expect(a.missiles).toBe(1);
+    expect(a.missiles).toBe(4);
+    expect(a.hp).toBeGreaterThan(PLANES.interceptor.hp * 0.8);
   });
 });
 
