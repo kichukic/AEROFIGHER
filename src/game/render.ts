@@ -2134,8 +2134,22 @@ function drawGroundCraters(
         }
       }
     } else {
-      // Land maps: scorched earth crater with radiating scorch rays and glowing molten embers
+      // Land maps: scorched cracked earth + hot molten crater cooling into smoking craters & missile tail wreckage
       const alpha = cr.age > 11.0 ? Math.max(0, (14.0 - cr.age) / 3.0) : 1.0;
+      const deg = (cr.angle * 180) / Math.PI;
+      if (tornadoSprites.groundScorch) {
+        drawCenteredSprite(canvas, tornadoSprites.groundScorch, cr.x, cr.y, cr.radius * 2.05, deg, 1, 0.88 * alpha, c.p.tornadoSprite);
+        if (cr.age < 4.5 && tornadoSprites.groundCraterHot) {
+          const hotA = cr.age > 2.2 ? Math.max(0, (4.5 - cr.age) / 2.3) : 1;
+          drawCenteredSprite(canvas, tornadoSprites.groundCraterHot, cr.x, cr.y, cr.radius * 1.62, deg, 1, hotA * alpha, c.p.tornadoSprite);
+        }
+        const coolSprite = i % 2 === 0 ? tornadoSprites.groundMissileWreck : tornadoSprites.groundCraterSmoke;
+        if (coolSprite && cr.age >= 1.4) {
+          const coolIn = Math.min(1, (cr.age - 1.4) / 1.4);
+          drawCenteredSprite(canvas, coolSprite, cr.x, cr.y, cr.radius * 1.62, deg, 1, coolIn * alpha * 0.95, c.p.tornadoSprite);
+        }
+        continue;
+      }
 
       // Outer jagged soot & burnt dirt halo
       c.p.craterSoot.setAlphaf(0.68 * alpha);
@@ -2219,6 +2233,12 @@ const tornadoSprites: {
   structFlak: LoadedSprite | null;
   structSandbag: LoadedSprite | null;
   structRuined: LoadedSprite | null;
+  groundBlastFire: LoadedSprite | null;
+  groundBlastSmoke: LoadedSprite | null;
+  groundCraterHot: LoadedSprite | null;
+  groundScorch: LoadedSprite | null;
+  groundMissileWreck: LoadedSprite | null;
+  groundCraterSmoke: LoadedSprite | null;
 } = {
   funnel: null,
   whirlOcean: null,
@@ -2248,6 +2268,12 @@ const tornadoSprites: {
   structFlak: null,
   structSandbag: null,
   structRuined: null,
+  groundBlastFire: null,
+  groundBlastSmoke: null,
+  groundCraterHot: null,
+  groundScorch: null,
+  groundMissileWreck: null,
+  groundCraterSmoke: null,
 };
 
 const CANNON_CELL_RECTS: SkRect[][] = Array.from({ length: 8 }, (_, style) =>
@@ -2335,6 +2361,12 @@ export function warmTornadoSprites(): void {
   loadSkiaSprite(require('../../assets/structure_flak.png')).then((s) => { tornadoSprites.structFlak = s; });
   loadSkiaSprite(require('../../assets/structure_sandbag.png')).then((s) => { tornadoSprites.structSandbag = s; });
   loadSkiaSprite(require('../../assets/structure_ruined.png')).then((s) => { tornadoSprites.structRuined = s; });
+  loadSkiaSprite(require('../../assets/ground_blast_fire.png')).then((s) => { tornadoSprites.groundBlastFire = s; });
+  loadSkiaSprite(require('../../assets/ground_blast_smoke.png')).then((s) => { tornadoSprites.groundBlastSmoke = s; });
+  loadSkiaSprite(require('../../assets/ground_crater_hot.png')).then((s) => { tornadoSprites.groundCraterHot = s; });
+  loadSkiaSprite(require('../../assets/ground_scorch.png')).then((s) => { tornadoSprites.groundScorch = s; });
+  loadSkiaSprite(require('../../assets/ground_missile_wreck.png')).then((s) => { tornadoSprites.groundMissileWreck = s; });
+  loadSkiaSprite(require('../../assets/ground_crater_smoke.png')).then((s) => { tornadoSprites.groundCraterSmoke = s; });
 }
 
 function drawSpriteBox(
@@ -3580,10 +3612,13 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       const rad = (f.radius ?? 26) * (0.55 + t * 0.85);
       // Warm ground illumination halo
       drawRadialCircle(canvas, f.x, f.y, rad * 2.1, c.p.hdrGlowHalo, Math.max(0, (1 - t) * 0.85));
-      // Smooth HDR fiery plasma dome
-      drawRadialCircle(canvas, f.x, f.y, rad, c.p.hdrFireball, Math.max(0, (1 - t * t) * 0.95));
-      if (t < 0.35) {
-        drawRadialCircle(canvas, f.x, f.y, rad * 0.75, c.p.hdrFlash, (1 - t / 0.35) * 0.9);
+      if (tornadoSprites.groundBlastFire) {
+        drawCenteredSprite(canvas, tornadoSprites.groundBlastFire, f.x, f.y, rad * 1.48, (f.x * 13 + t * 25) % 360, 1, Math.max(0, (1 - t * t) * 0.96), c.p.tornadoSprite);
+      } else {
+        drawRadialCircle(canvas, f.x, f.y, rad, c.p.hdrFireball, Math.max(0, (1 - t * t) * 0.95));
+      }
+      if (t < 0.32) {
+        drawRadialCircle(canvas, f.x, f.y, rad * 0.72, c.p.hdrFlash, (1 - t / 0.32) * 0.9);
       }
     } else if (f.kind === 'fireTongue') {
       const alpha = Math.max(0, (1 - t * t) * 0.92);
@@ -3601,11 +3636,15 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       drawRadialCircle(canvas, f.x, f.y, rad, c.p.hdrWaterPlume, Math.max(0, (1 - t * 0.9) * 0.88));
     } else if (f.kind === 'groundSmoke') {
       const rad = (f.radius ?? 16) * (0.85 + t * 1.25);
-      // Early smoke catches orange firelight underneath, cooling into dense charcoal cloud
-      if (t < 0.48) {
-        drawRadialCircle(canvas, f.x, f.y, rad, c.p.hdrLitSmoke, Math.max(0, (1 - t / 0.48) * 0.85));
+      if (tornadoSprites.groundBlastSmoke) {
+        drawCenteredSprite(canvas, tornadoSprites.groundBlastSmoke, f.x, f.y, rad * 1.45, (f.y * 17 - t * 28) % 360, 1, Math.max(0, (1 - Math.pow(t, 1.25)) * 0.88), c.p.tornadoSprite);
+      } else {
+        // Early smoke catches orange firelight underneath, cooling into dense charcoal cloud
+        if (t < 0.48) {
+          drawRadialCircle(canvas, f.x, f.y, rad, c.p.hdrLitSmoke, Math.max(0, (1 - t / 0.48) * 0.85));
+        }
+        drawRadialCircle(canvas, f.x, f.y, rad * 1.05, c.p.hdrSmokeCloud, Math.max(0, (1 - t) * 0.78));
       }
-      drawRadialCircle(canvas, f.x, f.y, rad * 1.05, c.p.hdrSmokeCloud, Math.max(0, (1 - t) * 0.78));
     } else if (f.kind === 'shockwave') {
       const alpha = Math.max(0, (1 - t) * 0.85);
       c.p.blastRingWarm.setAlphaf(alpha);
