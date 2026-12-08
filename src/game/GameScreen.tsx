@@ -1,5 +1,5 @@
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View, Image } from 'react-native';
 import { Canvas, createPicture, Picture, SkPicture } from '@shopify/react-native-skia';
 import { useSharedValue } from 'react-native-reanimated';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -71,6 +71,8 @@ const GameCanvas = memo(
     );
   }),
 );
+
+const BTN_PAUSE = require('../../assets/btn_pause.png');
 
 const END_DELAY = 2.5;
 
@@ -398,8 +400,8 @@ export function GameScreen() {
           onInput={onControlInput}
         />
       ) : null}
-      <Pressable onPress={() => setConfirmLeave(true)} style={styles.menuBtn} hitSlop={10}>
-        <Text style={styles.menuText}>II</Text>
+      <Pressable onPress={() => setConfirmLeave(true)} style={({ pressed }) => [styles.menuBtn, pressed && { transform: [{ scale: 0.92 }] }]} hitSlop={10}>
+        <Image source={BTN_PAUSE} style={{ width: 42, height: 42 }} resizeMode="contain" />
       </Pressable>
       {confirmLeave ? (
         <View style={styles.overlay}>
@@ -438,8 +440,7 @@ export function GameScreen() {
 }
 
 const styles = StyleSheet.create({
-  menuBtn: { position: 'absolute', top: 10, left: 10, width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center' },
-  menuText: { color: 'white', fontWeight: '900', fontSize: 14 },
+  menuBtn: { position: 'absolute', top: 8, left: 8, width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
   overlay: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' },
   dialog: { backgroundColor: '#14304f', padding: 20, borderRadius: 16, minWidth: 300, alignItems: 'center' },
   dialogTitle: { color: 'white', fontSize: 18, fontWeight: '800' },

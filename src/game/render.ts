@@ -829,17 +829,17 @@ export class FxSystem {
       });
     }
 
-    // Billowing dark soot / underlit charcoal smoke rising from the crater
-    for (let i = 0; i < 8; i++) {
+    // Compact billowing soot / charcoal smoke rising from the crater
+    for (let i = 0; i < 5; i++) {
       this.list.push({
-        x: x + (Math.random() - 0.5) * 24,
-        y: y + (Math.random() - 0.5) * 16,
-        vx: (Math.random() - 0.5) * 34,
-        vy: -36 - Math.random() * 32,
+        x: x + (Math.random() - 0.5) * 16,
+        y: y + (Math.random() - 0.5) * 12,
+        vx: (Math.random() - 0.5) * 26,
+        vy: -28 - Math.random() * 24,
         age: 0,
-        life: 1.3 + Math.random() * 0.6,
+        life: 0.75 + Math.random() * 0.35,
         kind: 'groundSmoke',
-        radius: 16 + Math.random() * 11,
+        radius: 9 + Math.random() * 6,
       });
     }
 
@@ -978,17 +978,17 @@ export class FxSystem {
 
           // 1) Kinetic shockwave ring & smoke puffs behind the fireball
           this.list.push({ x: e.x, y: e.y, age: 0, life: e.big ? 0.68 : 0.44, kind: 'shockwave', radius: e.big ? 165 : 105 });
-          const smokeCount = e.big ? 10 : 5;
+          const smokeCount = e.big ? 6 : 4;
           for (let i = 0; i < smokeCount; i++) {
             this.list.push({
-              x: e.x + (Math.random() - 0.5) * (e.big ? 22 : 12),
-              y: e.y + (Math.random() - 0.5) * (e.big ? 22 : 12),
-              vx: (Math.random() - 0.5) * (e.big ? 52 : 36),
-              vy: -16 - Math.random() * (e.big ? 36 : 22),
+              x: e.x + (Math.random() - 0.5) * (e.big ? 18 : 10),
+              y: e.y + (Math.random() - 0.5) * (e.big ? 18 : 10),
+              vx: (Math.random() - 0.5) * (e.big ? 44 : 30),
+              vy: -14 - Math.random() * (e.big ? 28 : 18),
               age: 0,
-              life: (e.big ? 1.55 : 0.85) + Math.random() * 0.45,
+              life: (e.big ? 0.8 : 0.55) + Math.random() * 0.25,
               kind: 'smokePuff',
-              radius: (e.big ? 14 : 11) + Math.random() * (e.big ? 10 : 7),
+              radius: (e.big ? 7 : 5) + Math.random() * (e.big ? 4 : 3),
             });
           }
 
@@ -1420,17 +1420,17 @@ export class FxSystem {
           fj.x = Math.max(90, Math.min(arenaW - 90, fj.x));
           fj.y = Math.max(90, Math.min(arenaH - 90, fj.y));
         }
-        // Dense black spiraling smoke & fire trail during death dive
-        if (Math.random() < dt * 28 && this.list.length < 950) {
+        // Compact spiraling smoke & fire trail during death dive
+        if (Math.random() < dt * 24 && this.list.length < 950) {
           this.list.push({
             x: fj.x - Math.cos(fj.angle) * 10,
             y: fj.y - Math.sin(fj.angle) * 10,
-            vx: (Math.random() - 0.5) * 26,
-            vy: (Math.random() - 0.5) * 26,
+            vx: (Math.random() - 0.5) * 20,
+            vy: (Math.random() - 0.5) * 20,
             age: 0,
-            life: 0.72 + Math.random() * 0.35,
+            life: 0.45 + Math.random() * 0.23,
             kind: Math.random() < 0.68 ? 'smokePuff' : 'fireEmber',
-            radius: 7 + Math.random() * 5,
+            radius: 3.8 + Math.random() * 2.8,
           });
         }
         if (fj.age >= fj.life) {
@@ -1462,17 +1462,17 @@ export class FxSystem {
         wr.y += wr.vy * dt;
         wr.vx *= skidDecay;
         wr.vy *= skidDecay;
-        // Smoldering smoke wisps & tiny sparks off grounded wreck
-        if (wr.age < 8.5 && Math.random() < dt * 5.5 && this.list.length < 950) {
+        // Subtle smoldering smoke wisps & tiny sparks off grounded wreck
+        if (wr.age < 8.5 && Math.random() < dt * 5.0 && this.list.length < 950) {
           this.list.push({
-            x: wr.x + (Math.random() - 0.5) * 14,
-            y: wr.y + (Math.random() - 0.5) * 14,
-            vx: (Math.random() - 0.5) * 14,
-            vy: -14 - Math.random() * 14,
+            x: wr.x + (Math.random() - 0.5) * 10,
+            y: wr.y + (Math.random() - 0.5) * 10,
+            vx: (Math.random() - 0.5) * 12,
+            vy: -12 - Math.random() * 12,
             age: 0,
-            life: 0.7 + Math.random() * 0.4,
+            life: 0.52 + Math.random() * 0.28,
             kind: Math.random() < 0.78 ? 'missileSmoke' : 'fireEmber',
-            radius: 4.5 + Math.random() * 3.5,
+            radius: 2.6 + Math.random() * 1.8,
             angle: Math.random() * Math.PI * 2,
             vAngle: (Math.random() - 0.5) * 1.6,
           });
@@ -1538,7 +1538,7 @@ export class FxSystem {
       if (f.kind === 'groundSmoke' || f.kind === 'smokePuff' || f.kind === 'missileSmoke') {
         f.vx = (f.vx ?? 0) * 0.95;
         f.vy = (f.vy ?? 0) * 0.95;
-        f.radius = (f.radius ?? 14) * (1 + dt * (f.kind === 'missileSmoke' ? 0.65 : 1.15));
+        f.radius = (f.radius ?? 8) * (1 + dt * (f.kind === 'missileSmoke' ? 0.35 : 0.25));
       }
       if (f.kind === 'groundFireball') {
         f.vx = (f.vx ?? 0) * 0.92;
@@ -3982,9 +3982,9 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       const rad = (f.radius ?? 16) * (0.7 + t * 1.15);
       drawRadialCircle(canvas, f.x, f.y, rad, c.p.hdrWaterPlume, Math.max(0, (1 - t * 0.9) * 0.88));
     } else if (f.kind === 'groundSmoke') {
-      const rad = (f.radius ?? 16) * (0.85 + t * 1.25);
+      const rad = (f.radius ?? 10) * (0.75 + t * 0.65);
       if (tornadoSprites.groundBlastSmoke) {
-        drawCenteredSprite(canvas, tornadoSprites.groundBlastSmoke, f.x, f.y, rad * 1.45, (f.y * 17 - t * 28) % 360, 1, Math.max(0, (1 - Math.pow(t, 1.25)) * 0.88), c.p.tornadoSprite);
+        drawCenteredSprite(canvas, tornadoSprites.groundBlastSmoke, f.x, f.y, rad * 1.05, (f.y * 17 - t * 28) % 360, 1, Math.max(0, (1 - Math.pow(t, 1.25)) * 0.88), c.p.tornadoSprite);
       } else {
         // Early smoke catches orange firelight underneath, cooling into dense charcoal cloud
         if (t < 0.48) {
@@ -4160,12 +4160,12 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       canvas.drawLine(tailX, tailY, f.x, f.y, c.p.sparkStreak);
       canvas.drawCircle(f.x, f.y, 2.8 * (1 - t * 0.5), c.p.spark);
     } else if (f.kind === 'smokePuff') {
-      const rad = (f.radius ?? 11) * (0.85 + t * 1.35);
+      const rad = (f.radius ?? 6) * (0.75 + t * 0.6);
       if (t < 0.42) {
         drawRadialCircle(canvas, f.x, f.y, rad, c.p.hdrLitSmoke, Math.max(0, (1 - t / 0.42) * 0.75));
       }
       if (tornadoSprites.missileSmokePuff) {
-        drawCenteredSprite(canvas, tornadoSprites.missileSmokePuff, f.x, f.y, rad * 1.25, (f.x * 13 + t * 45) % 360, 1, Math.max(0, (1 - t) * 0.75), c.p.tornadoSprite);
+        drawCenteredSprite(canvas, tornadoSprites.missileSmokePuff, f.x, f.y, rad, (f.x * 13 + t * 45) % 360, 1, Math.max(0, (1 - t) * 0.75), c.p.tornadoSprite);
       } else {
         drawRadialCircle(canvas, f.x, f.y, rad * 1.05, c.p.hdrSmokeCloud, Math.max(0, (1 - t) * 0.62));
       }

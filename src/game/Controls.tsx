@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { GestureResponderEvent, Pressable, StyleSheet, Text, View } from 'react-native';
+import { GestureResponderEvent, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { Input } from '../sim/types';
 import { adjustControlSize, ControlId, MAX_CONTROL_SIZE, MIN_CONTROL_SIZE, resetControlsLayout, setControlPos, useApp } from '../store/app';
+
+const BTN_STICK_BASE = require('../../assets/btn_stick_base.png');
+const BTN_STICK_KNOB = require('../../assets/btn_stick_knob.png');
+const BTN_FIRE = require('../../assets/btn_fire.png');
+const BTN_MISSILE = require('../../assets/btn_missile.png');
+const BTN_SPECIAL_DASH = require('../../assets/btn_special_dash.png');
+const BTN_SPECIAL_FLARE = require('../../assets/btn_special_flare.png');
+const BTN_SPECIAL_FLAK = require('../../assets/btn_special_flak.png');
 
 const STICK_R = 65;
 const FIRE = { r: 46, side: 24, bottom: 48 };
@@ -437,23 +445,17 @@ export function Controls({
             width: stickR * 2,
             height: stickR * 2,
             borderRadius: stickR,
-            opacity: editMode ? 0.95 : view.active ? 1 : 0.45,
-            borderColor: editMode ? '#ffd23f' : view.active ? '#4cc9f0' : 'rgba(255,255,255,0.3)',
+            opacity: editMode ? 0.96 : view.active ? 0.96 : 0.68,
+            borderColor: editMode ? (selected === 'stick' ? '#ffd23f' : 'rgba(255,210,63,0.7)') : 'transparent',
             borderStyle: editMode && selected !== 'stick' ? 'dashed' : 'solid',
-            borderWidth: editMode && selected === 'stick' ? 4 : 2.5,
-            backgroundColor: view.active ? 'rgba(76,201,240,0.12)' : 'rgba(0,0,0,0.22)',
+            borderWidth: editMode ? (selected === 'stick' ? 3.5 : 2) : 0,
           },
           baseAnimStyle,
         ]}
       >
-        {/* Cardinal tick marks */}
-        <View style={[styles.tick, { top: 3, left: stickR - 1, width: 2, height: 7 }]} />
-        <View style={[styles.tick, { bottom: 3, left: stickR - 1, width: 2, height: 7 }]} />
-        <View style={[styles.tick, { left: 3, top: stickR - 1, width: 7, height: 2 }]} />
-        <View style={[styles.tick, { right: 3, top: stickR - 1, width: 7, height: 2 }]} />
-        <View style={styles.centerDot} />
+        <Image source={BTN_STICK_BASE} style={{ width: stickR * 2, height: stickR * 2 }} resizeMode="contain" />
         {!view.active ? (
-          <Text style={[styles.steerLabel, { bottom: stickR - 22 }]}>{fixedStick ? 'STEER' : 'TOUCH TO STEER'}</Text>
+          <Text style={[styles.steerLabel, { bottom: -14 }]}>{fixedStick ? 'STEER' : 'TOUCH TO STEER'}</Text>
         ) : null}
       </Animated.View>
 
@@ -468,34 +470,40 @@ export function Controls({
             width: knobR * 2,
             height: knobR * 2,
             borderRadius: knobR,
-            opacity: view.active ? 1 : 0.5,
-            borderColor: view.active ? '#4cc9f0' : 'rgba(255,255,255,0.7)',
-            backgroundColor: view.active ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.55)',
+            opacity: view.active ? 1 : 0.85,
+            borderWidth: 0,
+            backgroundColor: 'transparent',
           },
           knobAnimStyle,
         ]}
       >
-        <View style={[styles.knobInner, { width: 20 * k('stick'), height: 20 * k('stick'), borderRadius: 10 * k('stick') }]} />
+        <Image source={BTN_STICK_KNOB} style={{ width: knobR * 2, height: knobR * 2 }} resizeMode="contain" />
       </Animated.View>
 
       {/* Fire */}
       <View
         pointerEvents="none"
         style={[
-          styles.btn,
+          styles.spriteBtn,
           {
             width: fireR * 2,
             height: fireR * 2,
             borderRadius: fireR,
             left: fireC.x - fireR,
             top: fireC.y - fireR,
-            borderColor: autoFiring ? '#ff4d4d' : undefined,
+            borderColor: autoFiring ? '#ff4d4d' : 'transparent',
+            borderWidth: autoFiring ? 2.5 : 0,
           },
           (view.fire || autoFiring) && styles.btnDown,
           editMode && (selected === 'fire' ? styles.editSelected : styles.editIdle),
         ]}
       >
-        <Text style={[styles.btnText, { fontSize: 13 * k('fire') }]}>{autoFiring ? 'TRACKING' : 'FIRE'}</Text>
+        <Image source={BTN_FIRE} style={{ width: fireR * 2, height: fireR * 2 }} resizeMode="contain" />
+        {autoFiring ? (
+          <View style={[styles.badgePill, { bottom: 4, borderColor: '#ff4d4d', backgroundColor: 'rgba(120,10,15,0.85)' }]}>
+            <Text style={[styles.badgeText, { color: '#ffccd5', fontSize: Math.max(7, 8 * k('fire')) }]}>TRACKING</Text>
+          </View>
+        ) : null}
       </View>
 
       {/* Auto-Fire Toggle */}
@@ -528,41 +536,66 @@ export function Controls({
       <View
         pointerEvents="none"
         style={[
-          styles.btn, styles.missileBtn,
+          styles.spriteBtn,
           {
             width: misR * 2,
             height: misR * 2,
             borderRadius: misR,
             left: misC.x - misR,
             top: misC.y - misR,
-            borderColor: hasMissileLock && missiles > 0 ? '#ff3b3b' : undefined,
-            backgroundColor: hasMissileLock && missiles > 0 ? 'rgba(255,59,59,0.35)' : undefined,
+            borderColor: hasMissileLock && missiles > 0 ? (lockProgress >= 1 ? '#ff3b3b' : '#00e5ff') : 'transparent',
+            borderWidth: hasMissileLock && missiles > 0 ? 2.5 : 0,
           },
-          view.missile && styles.btnDown, missiles === 0 && styles.btnEmpty,
+          view.missile && styles.btnDown,
+          missiles === 0 && styles.btnEmpty,
           editMode && (selected === 'missile' ? styles.editSelected : styles.editIdle),
         ]}
       >
-        <Text style={[styles.btnTextSmall, { fontSize: 12 * k('missile') }, hasMissileLock && missiles > 0 ? { color: lockProgress >= 1 ? '#ffb703' : '#00e5ff', fontWeight: '900' } : null]}>
-          {hasMissileLock && missiles > 0 ? (lockProgress >= 1 ? 'LOCK!' : `SEEK ${Math.round(lockProgress * 100)}%`) : 'MISSILE'}
-        </Text>
-        <Text style={[styles.btnTextSmall, { fontSize: 12 * k('missile') }]}>{missiles}</Text>
+        <Image source={BTN_MISSILE} style={{ width: misR * 2, height: misR * 2 }} resizeMode="contain" />
+        <View style={[styles.countChip, { bottom: -4, borderColor: hasMissileLock && missiles > 0 ? '#ffd23f' : '#ffb703' }]}>
+          <Text style={[styles.badgeText, { fontSize: Math.max(9, 10 * k('missile')), color: hasMissileLock && missiles > 0 ? (lockProgress >= 1 ? '#ff4d4d' : '#00e5ff') : '#ffd23f' }]}>
+            {hasMissileLock && missiles > 0 ? (lockProgress >= 1 ? `LOCK ${missiles}` : `${Math.round(lockProgress * 100)}%`) : missiles}
+          </Text>
+        </View>
       </View>
 
       {/* Special */}
       <View
         pointerEvents="none"
         style={[
-          styles.btn, styles.specialBtn,
-          { width: spR * 2, height: spR * 2, borderRadius: spR, left: spC.x - spR, top: spC.y - spR },
-          view.special && styles.btnDown, specialCd > 0 && styles.btnEmpty,
+          styles.spriteBtn,
+          {
+            width: spR * 2,
+            height: spR * 2,
+            borderRadius: spR,
+            left: spC.x - spR,
+            top: spC.y - spR,
+            overflow: 'hidden',
+          },
+          view.special && styles.btnDown,
+          specialCd > 0 && styles.btnEmpty,
           editMode && (selected === 'special' ? styles.editSelected : styles.editIdle),
         ]}
       >
+        <Image
+          source={
+            specialLabel === 'FLAK'
+              ? BTN_SPECIAL_FLAK
+              : specialLabel === 'FLARE' || specialLabel === 'CLOAK'
+                ? BTN_SPECIAL_FLARE
+                : BTN_SPECIAL_DASH
+          }
+          style={{ width: spR * 2, height: spR * 2 }}
+          resizeMode="contain"
+        />
         {specialCd > 0 ? (
-          <View style={[styles.cdFill, { height: `${Math.min(100, (specialCd / specialMax) * 100)}%` }]} />
+          <>
+            <View style={[styles.cdFill, { height: `${Math.min(100, (specialCd / specialMax) * 100)}%` }]} />
+            <View style={styles.cdTextWrap}>
+              <Text style={[styles.btnTextSmall, { fontSize: 15 * k('special'), textShadowColor: '#000', textShadowRadius: 4 }]}>{Math.ceil(specialCd)}</Text>
+            </View>
+          </>
         ) : null}
-        <Text style={[styles.btnTextSmall, { fontSize: 12 * k('special') }]}>{specialLabel}</Text>
-        {specialCd > 0 ? <Text style={[styles.btnTextSmall, { fontSize: 12 * k('special') }]}>{Math.ceil(specialCd)}</Text> : null}
       </View>
       </View>
 
@@ -663,12 +696,15 @@ const styles = StyleSheet.create({
     opacity: 0.9,
   },
   btn: { position: 'absolute', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(230,57,70,0.65)', borderWidth: 2.5, borderColor: 'rgba(0,229,255,0.6)' },
+  spriteBtn: { position: 'absolute', alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
   autoBtn: { backgroundColor: 'rgba(5,15,30,0.75)', borderWidth: 2.2 },
-  missileBtn: { backgroundColor: 'rgba(255,170,0,0.65)', borderColor: 'rgba(255,210,63,0.7)' },
-  specialBtn: { backgroundColor: 'rgba(0,229,255,0.65)', borderColor: 'rgba(0,245,212,0.8)', overflow: 'hidden' },
-  cdFill: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.45)' },
-  btnDown: { transform: [{ scale: 0.92 }], backgroundColor: 'rgba(255,255,255,0.55)' },
-  btnEmpty: { opacity: 0.4 },
+  cdFill: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.58)' },
+  cdTextWrap: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
+  badgePill: { position: 'absolute', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 6, borderWidth: 1 },
+  countChip: { position: 'absolute', paddingHorizontal: 6, paddingVertical: 1, borderRadius: 8, backgroundColor: 'rgba(5,12,24,0.9)', borderWidth: 1.2 },
+  badgeText: { fontWeight: '900', letterSpacing: 0.6 },
+  btnDown: { transform: [{ scale: 0.92 }] },
+  btnEmpty: { opacity: 0.45 },
   btnText: { color: 'white', fontWeight: '900', fontSize: 16 },
   btnTextSmall: { color: 'white', fontWeight: '900', fontSize: 12 },
   editBar: {
