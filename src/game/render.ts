@@ -595,7 +595,7 @@ export class FxSystem {
   private prevHp: Record<string, number> = {};
   private shedTimers: Record<string, number> = {};
   private lastHitBurstAt: Record<string, number> = {};
-  private planeMeta: Record<string, { type: PlaneType; angle: number; speed: number; base: string; wing: string; accent: string }> = {};
+  private planeMeta: Record<string, { type: PlaneType; angle: number; speed: number; base: string; wing: string; light: string; accent: string }> = {};
   private simTime = 0;
   private smokeTimer = 0;
   private wakeDropTimer = 0;
@@ -637,14 +637,14 @@ export class FxSystem {
         vx: -cosP * backSpd + perpX * latSpd,
         vy: -sinP * backSpd + perpY * latSpd,
         age: 0,
-        life: 0.75 + Math.random() * 0.65,
+        life: (isHeavy ? 1.15 : 0.78) + Math.random() * 0.65,
         kind: 'jetPart',
         part,
         color,
         accentColor: part === 'tailFin' || part === 'wingChunk' ? accentColor : undefined,
-        hot: isHeavy ? Math.random() < 0.65 : Math.random() < 0.35,
+        hot: isHeavy ? Math.random() < 0.78 : Math.random() < 0.35,
         flutter: 9 + Math.random() * 14,
-        radius: 4.5 + Math.random() * 4.5,
+        radius: (isHeavy ? 7.8 : 5.2) + Math.random() * (isHeavy ? 5.2 : 4.2),
         angle: Math.random() * Math.PI * 2,
         vAngle: (Math.random() - 0.5) * 26,
       });
@@ -738,6 +738,27 @@ export class FxSystem {
   }
 
   push(events: GameEvent[], myId?: string) {
+    // Map recent hit coordinates or kill victim to planeMeta so explosions inherit the exact paint & angle
+    const batchHits: { x: number; y: number; victim: string }[] = [];
+    let fallbackKillVictim: string | undefined;
+    for (const ev of events) {
+      if (ev.t === 'hit' && ev.victim) batchHits.push({ x: ev.x, y: ev.y, victim: ev.victim });
+      else if (ev.t === 'kill' && ev.victim) fallbackKillVictim = ev.victim;
+    }
+    const resolveVictimMeta = (ex: number, ey: number) => {
+      let bestId: string | undefined;
+      let bestD2 = 120 * 120;
+      for (const h of batchHits) {
+        const d2 = (h.x - ex) * (h.x - ex) + (h.y - ey) * (h.y - ey);
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestId = h.victim;
+        }
+      }
+      const id = bestId ?? fallbackKillVictim;
+      return id ? this.planeMeta[id] : undefined;
+    };
+
     for (const e of events) {
       if (e.t === 'explode') {
         const isGround = Boolean(e.ground);
@@ -870,14 +891,33 @@ export class FxSystem {
             });
           }
         } else {
-          this.list.push({ x: e.x, y: e.y, age: 0, life: e.big ? 0.95 : 0.45, kind: e.big ? 'boom' : 'smallboom' });
-          // Kinetic expanding shockwave ring
-          this.list.push({ x: e.x, y: e.y, age: 0, life: e.big ? 0.62 : 0.32, kind: 'shockwave', radius: e.big ? 150 : 75 });
-          // Directional fiery blast jets shooting from the detonation core
-          const tongueCount = e.big ? 12 : 5;
+          const victimMeta = resolveVictimMeta(e.x, e.y);
+          const vBase = victimMeta?.base ?? '#334155';
+          const vWing = victimMeta?.wing ?? '#475569';
+          const vAccent = victimMeta?.light ?? victimMeta?.accent ?? '#ff5500';
+          const vAngle = victimMeta?.angle ?? Math.random() * Math.PI * 2;
+
+          // 1) Kinetic shockwave ring & smoke puffs behind the fireball
+          this.list.push({ x: e.x, y: e.y, age: 0, life: e.big ? 0.68 : 0.44, kind: 'shockwave', radius: e.big ? 165 : 105 });
+          const smokeCount = e.big ? 10 : 5;
+          for (let i = 0; i < smokeCount; i++) {
+            this.list.push({
+              x: e.x + (Math.random() - 0.5) * (e.big ? 22 : 12),
+              y: e.y + (Math.random() - 0.5) * (e.big ? 22 : 12),
+              vx: (Math.random() - 0.5) * (e.big ? 52 : 36),
+              vy: -16 - Math.random() * (e.big ? 36 : 22),
+              age: 0,
+              life: (e.big ? 1.55 : 0.85) + Math.random() * 0.45,
+              kind: 'smokePuff',
+              radius: (e.big ? 14 : 11) + Math.random() * (e.big ? 10 : 7),
+            });
+          }
+
+          // 2) Directional fiery blast jets shooting from the detonation core
+          const tongueCount = e.big ? 14 : 7;
           for (let i = 0; i < tongueCount; i++) {
-            const a = (i / tongueCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.55;
-            const spd = (e.big ? 110 : 70) + Math.random() * (e.big ? 160 : 80);
+            const a = (i / tongueCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
+            const spd = (e.big ? 120 : 85) + Math.random() * (e.big ? 170 : 105);
             this.list.push({
               x: e.x + Math.cos(a) * 6,
               y: e.y + Math.sin(a) * 6,
@@ -885,66 +925,67 @@ export class FxSystem {
               vy: Math.sin(a) * spd,
               angle: a,
               age: 0,
-              life: (e.big ? 0.24 : 0.16) + Math.random() * 0.12,
+              life: (e.big ? 0.28 : 0.2) + Math.random() * 0.12,
               kind: 'fireTongue',
-              radius: (e.big ? 22 : 12) + Math.random() * (e.big ? 16 : 8),
+              radius: (e.big ? 24 : 16) + Math.random() * (e.big ? 16 : 10),
             });
           }
-          if (!e.big) {
-            for (let i = 0; i < 3; i++) {
+
+          // 3) Thrown-off wings, tail fins, engine pods, canopy glass & hull chunks!
+          if (e.big) {
+            // Left & right full swept wings thrown violently perpendicular outward
+            for (const side of [-1, 1]) {
+              const wingAngle = vAngle + side * (Math.PI * 0.5 + (Math.random() - 0.5) * 0.55);
+              const wSpd = 110 + Math.random() * 90;
+              this.list.push({
+                x: e.x + Math.cos(wingAngle) * 10,
+                y: e.y + Math.sin(wingAngle) * 10,
+                vx: Math.cos(wingAngle) * wSpd,
+                vy: Math.sin(wingAngle) * wSpd,
+                age: 0,
+                life: 1.6 + Math.random() * 0.65,
+                kind: 'jetPart',
+                part: 'wingChunk',
+                color: vWing,
+                accentColor: vAccent,
+                hot: true,
+                flutter: 8 + Math.random() * 8,
+                radius: 15.5 + Math.random() * 4.5,
+                angle: wingAngle,
+                vAngle: side * (11 + Math.random() * 9),
+              });
+            }
+            // Additional torn tail fins, engine cowlings, canopy glass, hull plates & struts
+            const wreckParts: JetPartKind[] = [
+              'tailFin', 'tailFin', 'engineCowling', 'engineCowling', 'canopyGlass',
+              'hullPlate', 'hullPlate', 'aileron', 'aileron', 'strut', 'wingChunk', 'hullPlate',
+            ];
+            for (let i = 0; i < wreckParts.length; i++) {
+              const a = (i / wreckParts.length) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
+              const spd = 90 + Math.random() * 175;
+              const part = wreckParts[i];
               this.list.push({
                 x: e.x + (Math.random() - 0.5) * 10,
                 y: e.y + (Math.random() - 0.5) * 10,
-                vx: (Math.random() - 0.5) * 28,
-                vy: -14 - Math.random() * 18,
-                age: 0,
-                life: 0.65 + Math.random() * 0.3,
-                kind: 'smokePuff',
-                radius: 9 + Math.random() * 6,
-              });
-            }
-            for (let i = 0; i < 8; i++) {
-              const a = Math.random() * Math.PI * 2;
-              const spd = 90 + Math.random() * 130;
-              this.list.push({
-                x: e.x,
-                y: e.y,
                 vx: Math.cos(a) * spd,
                 vy: Math.sin(a) * spd,
                 age: 0,
-                life: 0.22 + Math.random() * 0.18,
-                kind: 'spark',
-              });
-            }
-          }
-          if (e.big) {
-            // Eject intact recognizable aircraft chunks (wings, tail fins, canopy, cowling, struts)
-            for (let i = 0; i < 14; i++) {
-              const a = (i / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
-              const spd = 85 + Math.random() * 165;
-              const part = ALL_JET_PARTS[i % ALL_JET_PARTS.length];
-              this.list.push({
-                x: e.x + (Math.random() - 0.5) * 8,
-                y: e.y + (Math.random() - 0.5) * 8,
-                vx: Math.cos(a) * spd,
-                vy: Math.sin(a) * spd,
-                age: 0,
-                life: 1.15 + Math.random() * 0.65,
+                life: 1.35 + Math.random() * 0.75,
                 kind: 'jetPart',
                 part,
-                color: part === 'canopyGlass' ? '#7dd3fc' : part === 'engineCowling' ? '#1e293b' : part === 'strut' ? '#94a3b8' : '#334155',
-                accentColor: '#ff5500',
-                hot: i % 2 === 0,
+                color: part === 'canopyGlass' ? '#7dd3fc' : part === 'engineCowling' ? '#1e293b' : part === 'strut' ? '#94a3b8' : part === 'aileron' ? vWing : vBase,
+                accentColor: part === 'tailFin' || part === 'wingChunk' || part === 'hullPlate' ? vAccent : undefined,
+                hot: i % 2 === 0 || part === 'engineCowling',
                 flutter: 10 + Math.random() * 14,
-                radius: 5.5 + Math.random() * 5,
+                radius: (part === 'tailFin' || part === 'engineCowling' ? 11.5 : part === 'canopyGlass' ? 11 : 9) + Math.random() * 4.5,
                 angle: Math.random() * Math.PI * 2,
                 vAngle: (Math.random() - 0.5) * 24,
               });
             }
-            // Eject more tumbling fiery plane fuselage and wing wreckage
-            for (let i = 0; i < 14; i++) {
-              const a = (i / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.6;
-              const spd = 75 + Math.random() * 125;
+            // Flaming fuselage shrapnel & molten sparks
+            for (let i = 0; i < 16; i++) {
+              const a = (i / 16) * Math.PI * 2 + (Math.random() - 0.5) * 0.55;
+              const spd = 85 + Math.random() * 140;
               this.list.push({
                 x: e.x,
                 y: e.y,
@@ -953,41 +994,26 @@ export class FxSystem {
                 age: 0,
                 life: 1.1 + Math.random() * 0.5,
                 kind: 'shrapnel',
-                radius: 5 + Math.random() * 6,
+                radius: 6 + Math.random() * 6,
                 angle: Math.random() * Math.PI * 2,
-                vAngle: (Math.random() - 0.5) * 14,
+                vAngle: (Math.random() - 0.5) * 16,
                 color: i % 3 === 0 ? '#ffb703' : i % 3 === 1 ? '#333333' : '#ff5500',
               });
             }
-            // Billowing underlit charcoal smoke puffs
-            for (let i = 0; i < 10; i++) {
-              this.list.push({
-                x: e.x + (Math.random() - 0.5) * 20,
-                y: e.y + (Math.random() - 0.5) * 20,
-                vx: (Math.random() - 0.5) * 48,
-                vy: -22 - Math.random() * 34,
-                age: 0,
-                life: 1.5 + Math.random() * 0.7,
-                kind: 'smokePuff',
-                radius: 13 + Math.random() * 10,
-              });
-            }
-            // Hot burning fuel embers
             for (let i = 0; i < 12; i++) {
               const a = Math.random() * Math.PI * 2;
-              const spd = 55 + Math.random() * 115;
+              const spd = 60 + Math.random() * 120;
               this.list.push({
                 x: e.x + (Math.random() - 0.5) * 12,
                 y: e.y + (Math.random() - 0.5) * 12,
                 vx: Math.cos(a) * spd,
                 vy: Math.sin(a) * spd,
                 age: 0,
-                life: 0.45 + Math.random() * 0.35,
+                life: 0.48 + Math.random() * 0.35,
                 kind: 'fireEmber',
                 radius: 4.5 + Math.random() * 4,
               });
             }
-            // Extra high-velocity fiery sparks
             for (let i = 0; i < 24; i++) {
               const a = Math.random() * Math.PI * 2;
               const spd = 140 + Math.random() * 210;
@@ -997,11 +1023,69 @@ export class FxSystem {
                 vx: Math.cos(a) * spd,
                 vy: Math.sin(a) * spd,
                 age: 0,
-                life: 0.3 + Math.random() * 0.3,
+                life: 0.32 + Math.random() * 0.28,
+                kind: 'spark',
+              });
+            }
+          } else {
+            // Missile hit impact: thrown-off wing chunk, tail fin, hull debris & glowing shrapnel
+            const impactParts: JetPartKind[] = ['wingChunk', 'tailFin', 'aileron', 'hullPlate'];
+            for (let i = 0; i < impactParts.length; i++) {
+              const a = vAngle + (i % 2 === 0 ? 1 : -1) * (0.9 + Math.random() * 1.4);
+              const spd = 85 + Math.random() * 135;
+              const part = impactParts[i];
+              this.list.push({
+                x: e.x + (Math.random() - 0.5) * 8,
+                y: e.y + (Math.random() - 0.5) * 8,
+                vx: Math.cos(a) * spd,
+                vy: Math.sin(a) * spd,
+                age: 0,
+                life: 0.95 + Math.random() * 0.55,
+                kind: 'jetPart',
+                part,
+                color: part === 'wingChunk' || part === 'aileron' ? vWing : vBase,
+                accentColor: vAccent,
+                hot: i < 2,
+                flutter: 10 + Math.random() * 12,
+                radius: (part === 'wingChunk' ? 11.5 : 8.5) + Math.random() * 3.5,
+                angle: Math.random() * Math.PI * 2,
+                vAngle: (Math.random() - 0.5) * 22,
+              });
+            }
+            for (let i = 0; i < 8; i++) {
+              const a = Math.random() * Math.PI * 2;
+              const spd = 95 + Math.random() * 145;
+              this.list.push({
+                x: e.x,
+                y: e.y,
+                vx: Math.cos(a) * spd,
+                vy: Math.sin(a) * spd,
+                age: 0,
+                life: 0.55 + Math.random() * 0.35,
+                kind: 'shrapnel',
+                radius: 4.5 + Math.random() * 4.5,
+                angle: Math.random() * Math.PI * 2,
+                vAngle: (Math.random() - 0.5) * 18,
+                color: i % 2 === 0 ? '#ffb703' : '#ff5500',
+              });
+            }
+            for (let i = 0; i < 14; i++) {
+              const a = Math.random() * Math.PI * 2;
+              const spd = 100 + Math.random() * 165;
+              this.list.push({
+                x: e.x,
+                y: e.y,
+                vx: Math.cos(a) * spd,
+                vy: Math.sin(a) * spd,
+                age: 0,
+                life: 0.25 + Math.random() * 0.2,
                 kind: 'spark',
               });
             }
           }
+
+          // 4) Push primary fireball burst last so it renders visibly on top of smoke & sparks
+          this.list.push({ x: e.x, y: e.y, age: 0, life: e.big ? 1.12 : 0.72, kind: e.big ? 'boom' : 'smallboom' });
         }
       } else if (e.t === 'hit') {
         // High-velocity armor spark shower in all directions
@@ -1028,8 +1112,9 @@ export class FxSystem {
           : (meta ? meta.angle : Math.random() * Math.PI * 2);
         const spd = meta ? meta.speed : 180;
         const dmgVal = e.dmg ?? 10;
+        const lightColor = meta ? meta.light : '#ffb703';
         if (!e.shielded && (e.victim || dmgVal >= 8)) {
-          this.spawnHitBreakage(e.x, e.y, ang, spd, baseColor, wingColor, accentColor, dmgVal, dmgVal >= 22);
+          this.spawnHitBreakage(e.x, e.y, ang, spd, baseColor, wingColor, lightColor || accentColor, dmgVal, dmgVal >= 20);
           if (e.victim) this.lastHitBurstAt[e.victim] = this.simTime;
         }
         // Floating combat damage numbers with upward drift
@@ -1281,16 +1366,19 @@ export class FxSystem {
         f.vx = (f.vx ?? 0) * 0.91;
         f.vy = (f.vy ?? 0) * 0.91;
       }
-      if (f.kind === 'jetPart' && f.hot && Math.random() < dt * 11 && this.list.length < 850) {
+      if (f.kind === 'jetPart' && f.hot && Math.random() < dt * 20 && this.list.length < 900) {
+        const isSmoke = Math.random() < 0.65;
         this.list.push({
           x: f.x,
           y: f.y,
-          vx: (Math.random() - 0.5) * 18,
-          vy: (Math.random() - 0.5) * 18,
+          vx: (Math.random() - 0.5) * 22,
+          vy: (Math.random() - 0.5) * 22,
           age: 0,
-          life: 0.28 + Math.random() * 0.16,
-          kind: Math.random() < 0.4 ? 'fireEmber' : 'smokePuff',
-          radius: 3 + Math.random() * 2.5,
+          life: isSmoke ? 0.42 + Math.random() * 0.25 : 0.22 + Math.random() * 0.14,
+          kind: isSmoke ? 'missileSmoke' : 'fireEmber',
+          radius: isSmoke ? 4.2 + Math.random() * 3.2 : 3.2 + Math.random() * 2.2,
+          angle: Math.random() * Math.PI * 2,
+          vAngle: (Math.random() - 0.5) * 2,
         });
       }
       if (f.kind === 'groundSmoke' || f.kind === 'smokePuff' || f.kind === 'missileSmoke') {
@@ -1341,6 +1429,7 @@ export class FxSystem {
           speed: p.speed,
           base: scheme.base,
           wing: scheme.wing,
+          light: scheme.light,
           accent,
         };
 
@@ -1496,6 +1585,7 @@ export class FxSystem {
           speed: p.speed,
           base: scheme.base,
           wing: scheme.wing,
+          light: scheme.light,
           accent,
         };
 
@@ -2111,6 +2201,15 @@ const tornadoSprites: {
   missileSmoke: LoadedSprite | null;
   missileSmokePuff: LoadedSprite | null;
   explosionBurst: LoadedSprite | null;
+  partWingRed: LoadedSprite | null;
+  partHullRed: LoadedSprite | null;
+  partTailRed: LoadedSprite | null;
+  partCanopy: LoadedSprite | null;
+  partEngine: LoadedSprite | null;
+  partFlapDark: LoadedSprite | null;
+  partTailWhite: LoadedSprite | null;
+  partWingWhite: LoadedSprite | null;
+  partShrapnel: LoadedSprite | null;
 } = {
   funnel: null,
   whirlOcean: null,
@@ -2122,7 +2221,41 @@ const tornadoSprites: {
   missileSmoke: null,
   missileSmokePuff: null,
   explosionBurst: null,
+  partWingRed: null,
+  partHullRed: null,
+  partTailRed: null,
+  partCanopy: null,
+  partEngine: null,
+  partFlapDark: null,
+  partTailWhite: null,
+  partWingWhite: null,
+  partShrapnel: null,
 };
+
+function pickDamagedPartSprite(f: { part?: JetPartKind; color?: string }): LoadedSprite | null {
+  const col = (f.color ?? '').toLowerCase();
+  const isWarm = col === '#b91c1c' || col === '#991b1b' || col === '#b69766' || col === '#9c7e4e';
+  const isDark = col === '#1f2937' || col === '#111827' || col === '#2f5a38' || col === '#23452a' || col === '#4b5d33' || col === '#3a4a27';
+  switch (f.part) {
+    case 'canopyGlass':
+      return tornadoSprites.partCanopy;
+    case 'engineCowling':
+      return tornadoSprites.partEngine;
+    case 'wingChunk':
+      if (isWarm) return tornadoSprites.partWingRed;
+      if (isDark) return tornadoSprites.partFlapDark ?? tornadoSprites.partWingRed;
+      return tornadoSprites.partWingWhite ?? tornadoSprites.partWingRed;
+    case 'aileron':
+      return isDark || !isWarm ? (tornadoSprites.partFlapDark ?? tornadoSprites.partWingWhite) : tornadoSprites.partWingRed;
+    case 'tailFin':
+      return isWarm ? tornadoSprites.partTailRed : (tornadoSprites.partTailWhite ?? tornadoSprites.partTailRed);
+    case 'hullPlate':
+      return isWarm ? tornadoSprites.partHullRed : isDark ? tornadoSprites.partFlapDark : (tornadoSprites.partHullRed ?? tornadoSprites.partShrapnel);
+    case 'strut':
+    default:
+      return tornadoSprites.partShrapnel;
+  }
+}
 
 async function loadSkiaSprite(mod: number): Promise<LoadedSprite | null> {
   try {
@@ -2150,6 +2283,15 @@ export function warmTornadoSprites(): void {
   loadSkiaSprite(require('../../assets/missile_smoke.png')).then((s) => { tornadoSprites.missileSmoke = s; });
   loadSkiaSprite(require('../../assets/missile_smoke_puff.png')).then((s) => { tornadoSprites.missileSmokePuff = s; });
   loadSkiaSprite(require('../../assets/explosion_burst.png')).then((s) => { tornadoSprites.explosionBurst = s; });
+  loadSkiaSprite(require('../../assets/part_wing_red.png')).then((s) => { tornadoSprites.partWingRed = s; });
+  loadSkiaSprite(require('../../assets/part_hull_red.png')).then((s) => { tornadoSprites.partHullRed = s; });
+  loadSkiaSprite(require('../../assets/part_tail_red.png')).then((s) => { tornadoSprites.partTailRed = s; });
+  loadSkiaSprite(require('../../assets/part_canopy.png')).then((s) => { tornadoSprites.partCanopy = s; });
+  loadSkiaSprite(require('../../assets/part_engine.png')).then((s) => { tornadoSprites.partEngine = s; });
+  loadSkiaSprite(require('../../assets/part_flap_dark.png')).then((s) => { tornadoSprites.partFlapDark = s; });
+  loadSkiaSprite(require('../../assets/part_tail_white.png')).then((s) => { tornadoSprites.partTailWhite = s; });
+  loadSkiaSprite(require('../../assets/part_wing_white.png')).then((s) => { tornadoSprites.partWingWhite = s; });
+  loadSkiaSprite(require('../../assets/part_shrapnel.png')).then((s) => { tornadoSprites.partShrapnel = s; });
 }
 
 function drawSpriteBox(
@@ -3373,8 +3515,23 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       c.p.blastRingOuter.setAlphaf(1);
     } else if (f.kind === 'jetPart') {
       const alpha = Math.max(0, 1 - t * 0.78);
-      const size = (f.radius ?? 6) * (1 - t * 0.25);
-      const flipY = 0.38 + 0.62 * Math.abs(Math.cos(f.age * (f.flutter ?? 12)));
+      const size = (f.radius ?? 6) * (1 - t * 0.22);
+      const flipY = 0.42 + 0.58 * Math.abs(Math.cos(f.age * (f.flutter ?? 12)));
+      const partSprite = pickDamagedPartSprite(f);
+      if (partSprite) {
+        drawSpriteBox(
+          canvas,
+          partSprite,
+          f.x,
+          f.y,
+          size * 1.48,
+          size * 1.48 * flipY,
+          ((f.angle ?? 0) * 180) / Math.PI,
+          alpha,
+          c.p.tornadoSprite,
+        );
+        continue;
+      }
       const partPath =
         f.part === 'wingChunk' ? c.partWingChunk :
         f.part === 'aileron' ? c.partAileron :
@@ -3542,22 +3699,28 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       canvas.drawText(f.text, f.x - tw / 2, f.y, pText, font);
     } else if (tornadoSprites.explosionBurst) {
       // Photographic mid-air shrapnel explosion burst + HDR glow flash & trailing soot collar
-      const big = f.kind === 'boom' ? 1 : 0.62;
-      const baseR = 36 * big;
+      const isBoom = f.kind === 'boom';
+      const big = isBoom ? 1 : 0.68;
+      const baseR = isBoom ? 68 : 46;
 
-      drawRadialCircle(canvas, f.x, f.y, (baseR * 3.2 + t * 48) * big, c.p.hdrGlowHalo, Math.max(0, (1 - t * 0.9) * 0.85));
-      if (t < 0.2) {
-        const flashT = t / 0.2;
-        drawRadialCircle(canvas, f.x, f.y, baseR * (2.0 + flashT * 1.2), c.p.hdrFlash, (1 - flashT) * 0.92);
+      drawRadialCircle(canvas, f.x, f.y, (baseR * 2.2 + t * 52) * big, c.p.hdrGlowHalo, Math.max(0, (1 - t * 0.9) * 0.88));
+      if (t < 0.22) {
+        const flashT = t / 0.22;
+        drawRadialCircle(canvas, f.x, f.y, baseR * (1.5 + flashT * 0.9), c.p.hdrFlash, (1 - flashT) * 0.95);
       }
-      const burstR = (baseR * 1.15 + Math.pow(t, 0.55) * 62) * big;
-      const burstDeg = (Math.abs(f.x * 17 + f.y * 31) % 360) + t * 22;
-      const burstAlpha = Math.max(0, 1 - Math.pow(t, 1.35));
+      const burstR = baseR * 0.9 + Math.pow(t, 0.45) * (isBoom ? 120 : 72);
+      const burstDeg = (Math.abs(f.x * 17 + f.y * 31) % 360) + t * 24;
+      const burstAlpha = Math.max(0, 1 - Math.pow(t, 1.45));
       drawCenteredSprite(canvas, tornadoSprites.explosionBurst, f.x, f.y, burstR, burstDeg, 1, burstAlpha, c.p.tornadoSprite);
+      if (tornadoSprites.partShrapnel && t < 0.85) {
+        const shrapR = burstR * (0.72 + t * 0.62);
+        const shrapA = Math.max(0, (1 - t / 0.85) * 0.92);
+        drawCenteredSprite(canvas, tornadoSprites.partShrapnel, f.x, f.y, shrapR, -burstDeg * 0.8, 1, shrapA, c.p.tornadoSprite);
+      }
 
-      if (t > 0.32 && tornadoSprites.missileSmokePuff) {
-        const sAlpha = Math.max(0, (1 - t) * 0.55);
-        drawCenteredSprite(canvas, tornadoSprites.missileSmokePuff, f.x, f.y, (baseR * 1.1 + t * 34) * big, burstDeg * 0.5, -1, sAlpha, c.p.tornadoSprite);
+      if (t > 0.3 && tornadoSprites.missileSmokePuff) {
+        const sAlpha = Math.max(0, (1 - t) * 0.62);
+        drawCenteredSprite(canvas, tornadoSprites.missileSmokePuff, f.x, f.y, (baseR * 0.85 + t * 38) * big, burstDeg * 0.5, -1, sAlpha, c.p.tornadoSprite);
       }
     } else {
       // High-graphics volumetric radial-gradient fireball explosion

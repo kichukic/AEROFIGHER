@@ -1213,7 +1213,7 @@ function stepProjectiles(w: World, dt: number): void {
           p.bank = clamp((p.bank ?? 0) + joltDir, -1, 1);
         }
         w.events.push({ t: 'hit', x: m.x, y: m.y, dmg: appliedDmg, victim: p.id, attacker: m.owner, shielded: isShielded, dirX: Math.cos(m.angle), dirY: Math.sin(m.angle) });
-        w.events.push({ t: 'explode', x: m.x, y: m.y, big: false });
+        if (p.alive) w.events.push({ t: 'explode', x: m.x, y: m.y, big: false });
         hit = true;
         break;
       }

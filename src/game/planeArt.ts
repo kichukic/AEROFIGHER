@@ -78,7 +78,7 @@ function design(type: PlaneType): Design {
       props: [],
       propSpan: 0,
       jets: [[-1.06, -0.06], [-1.06, 0.06]],
-      scheme: { base: '#1e293b', wing: '#334155', dark: '#0f172a', light: '#475569' },
+      scheme: { base: '#b91c1c', wing: '#991b1b', dark: '#450a0a', light: '#eab308' },
     };
   }
   if (type === 'bomber') {
@@ -104,7 +104,7 @@ function design(type: PlaneType): Design {
       props: [],
       propSpan: 0,
       jets: [[-1.2, -0.15], [-1.2, -0.05], [-1.2, 0.05], [-1.2, 0.15]],
-      scheme: { base: '#131822', wing: '#202737', dark: '#0b0f17', light: '#354157' },
+      scheme: { base: '#b69766', wing: '#9c7e4e', dark: '#5c4628', light: '#dfd0b4' },
     };
   }
   if (type === 'stealth') {
@@ -130,7 +130,7 @@ function design(type: PlaneType): Design {
       props: [],
       propSpan: 0,
       jets: [[-1.06, -0.07], [-1.06, 0.07]],
-      scheme: { base: '#1a1426', wing: '#281c3d', dark: '#0e0b16', light: '#463069' },
+      scheme: { base: '#1f2937', wing: '#111827', dark: '#09090b', light: '#f97316' },
     };
   }
   if (type === 'gunship') {
@@ -156,7 +156,7 @@ function design(type: PlaneType): Design {
       props: [],
       propSpan: 0,
       jets: [[-0.64, -0.35], [-0.64, 0.35]],
-      scheme: { base: '#172f22', wing: '#234431', dark: '#0c1a12', light: '#366045' },
+      scheme: { base: '#2f5a38', wing: '#23452a', dark: '#172b1c', light: '#eab308' },
     };
   }
   if (type === 'striker') {
@@ -182,7 +182,7 @@ function design(type: PlaneType): Design {
       props: [],
       propSpan: 0,
       jets: [[-1.12, -0.07], [-1.12, 0.07]],
-      scheme: { base: '#2b1d14', wing: '#43291a', dark: '#170f0a', light: '#663f28' },
+      scheme: { base: '#4b5d33', wing: '#3a4a27', dark: '#232e17', light: '#f59e0b' },
     };
   }
   if (type === 'phantom') {
@@ -208,7 +208,7 @@ function design(type: PlaneType): Design {
       props: [],
       propSpan: 0,
       jets: [[-1.16, -0.07], [-1.16, 0.07]],
-      scheme: { base: '#122436', wing: '#1c3a56', dark: '#091420', light: '#2d5880' },
+      scheme: { base: '#7e22ce', wing: '#94a3b8', dark: '#3b0764', light: '#c084fc' },
     };
   }
   if (type === 'valkyrie') {
@@ -234,7 +234,7 @@ function design(type: PlaneType): Design {
       props: [],
       propSpan: 0,
       jets: [[-1.16, -0.09], [-1.18, 0], [-1.16, 0.09]],
-      scheme: { base: '#2c1220', wing: '#471b32', dark: '#180911', light: '#6e294d' },
+      scheme: { base: '#e2e8f0', wing: '#cbd5e1', dark: '#334155', light: '#22d3ee' },
     };
   }
   // Fighter: Sky Force "Gladius" — high-performance twin-plasma strike fighter with swept wings.
@@ -259,7 +259,7 @@ function design(type: PlaneType): Design {
     props: [],
     propSpan: 0,
     jets: [[-1.08, -0.08], [-1.08, 0.08]],
-    scheme: { base: '#1a273e', wing: '#253a5c', dark: '#0e1828', light: '#3a5682' },
+    scheme: { base: '#1d4ed8', wing: '#3b82f6', dark: '#0f172a', light: '#e2e8f0' },
   };
 }
 
