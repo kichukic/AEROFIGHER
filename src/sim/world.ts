@@ -56,7 +56,7 @@ export const ROLL_COOLDOWN = 4.0;
 export const REARM_DURATION = 5.0;
 export const REARM_MISSILES = 10;
 export const REARM_STEP = 0.5; // +1 missile every 0.5s (= 2 missiles per 1s)
-export const REARM_HEAL_RATE = 0.2; // +20% max HP per second while landed on runway
+export const REARM_HEAL_RATE = 0.1; // +10% max HP per second while landed on runway (slower energy/hull refill)
 export const REARM_DAMAGE_MULT = 0.15; // 85% damage reduction while landed & refilling missiles on runway
 export const DASH_TIME = 1.2;
 export const DASH_MULT = 1.75;
@@ -150,6 +150,7 @@ export function getMapHazards(config: MatchConfig, time: number): MapHazard[] {
   if (map === 'farmland') {
     const t1 = time * 0.14;
     const t2 = time * 0.11 + 2.4;
+    const tc = time * 0.075;
     const x1 = W * 0.36 + Math.cos(t1) * 520;
     const y1 = H * 0.34 + Math.sin(t1 * 1.3) * 280;
     const x2 = W * 0.68 + Math.sin(t2) * 460;
@@ -159,14 +160,16 @@ export function getMapHazards(config: MatchConfig, time: number): MapHazard[] {
     return [
       { id: 1, kind: 'thunderstorm', x: x1, y: y1, r: 195, innerR: 62, vx: -Math.sin(t1) * 70, vy: Math.cos(t1 * 1.3) * 48, charge: c1, striking: c1 > 0.93 },
       { id: 2, kind: 'thunderstorm', x: x2, y: y2, r: 195, innerR: 62, vx: Math.cos(t2) * 58, vy: -Math.sin(t2 * 1.2) * 44, charge: c2, striking: c2 > 0.93 },
+      // Roaming Farmland Dusty Super-Tornado sweeping the central valleys (clear of runways)
+      { id: 3, kind: 'cyclone', x: W * 0.5 + Math.cos(tc) * 480, y: H * 0.5 + Math.sin(tc * 1.55) * 240, r: 265, innerR: 64, vx: 1, vy: 0, charge: (time * 0.35) % 1, striking: false },
     ];
   }
-  // Ocean swirling typhoon cyclone rings (positioned in upper-west & lower-east sea lanes clear of patrol center)
-  const c1 = time * 0.09;
-  const c2 = time * 0.08 + 3.1;
+  // Larger, bolder Ocean Supercell Waterspout Tornadoes sweeping sea lanes
+  const c1 = time * 0.095;
+  const c2 = time * 0.085 + 3.1;
   return [
-    { id: 1, kind: 'cyclone', x: W * 0.28 + Math.cos(c1) * 240, y: H * 0.25 + Math.sin(c1) * 180, r: 225, innerR: 55, vx: 1, vy: 0, charge: (time * 0.4) % 1, striking: false },
-    { id: 2, kind: 'cyclone', x: W * 0.72 + Math.sin(c2) * 240, y: H * 0.75 + Math.cos(c2) * 180, r: 225, innerR: 55, vx: -1, vy: 0, charge: ((time + 1.2) * 0.4) % 1, striking: false },
+    { id: 1, kind: 'cyclone', x: W * 0.34 + Math.cos(c1) * 320, y: H * 0.32 + Math.sin(c1) * 210, r: 280, innerR: 68, vx: 1, vy: 0, charge: (time * 0.4) % 1, striking: false },
+    { id: 2, kind: 'cyclone', x: W * 0.66 + Math.sin(c2) * 320, y: H * 0.68 + Math.cos(c2) * 210, r: 280, innerR: 68, vx: -1, vy: 0, charge: ((time + 1.2) * 0.4) % 1, striking: false },
   ];
 }
 
@@ -1749,7 +1752,8 @@ function stepHazards(w: World, dt: number): void {
         // Tailwind slingshot momentum & eyewall wing buffet turbulence
         const tailAlign = Math.cos(crossAngle);
         const stats = PLANES[p.type];
-        p.speed = clamp(p.speed + tailAlign * wind.factor * 78 * dt, stats.minSpeed * 0.85, stats.maxSpeed * 1.48);
+        const maxCap = stats.maxSpeed * Math.max(1.48, speedMult(w, p) * 1.12);
+        p.speed = clamp(p.speed + tailAlign * wind.factor * 78 * dt, stats.minSpeed * 0.85, maxCap);
         const turb = Math.sin(w.time * 18 + (p.id.charCodeAt(0) || 1) * 1.7) * 0.28 * wind.factor;
         p.bank = clamp((p.bank ?? 0) + turb * dt * 8, -1, 1);
       }

@@ -212,7 +212,7 @@ export type GameEvent =
   | { t: 'pickup_crate'; id: string; perk: AirDropPerk; x: number; y: number }
   | { t: 'end'; winner: string | null; winnerTeam: number | null };
 
-export type BotDifficulty = 'easy' | 'medium' | 'hard';
+export type BotDifficulty = 'easy' | 'medium' | 'hard' | 'elite';
 
 export interface MatchConfig {
   mode: GameMode;

@@ -226,8 +226,9 @@ export const DIFFICULTY_OPTIONS: { value: BotDifficulty; label: string }[] = [
   { value: 'easy', label: 'ROOKIE' },
   { value: 'medium', label: 'ACE' },
   { value: 'hard', label: 'VETERAN' },
+  { value: 'elite', label: 'LEGEND' },
 ];
-export const DIFFICULTY_LABEL: Record<BotDifficulty, string> = { easy: 'Rookie', medium: 'Ace', hard: 'Veteran' };
+export const DIFFICULTY_LABEL: Record<BotDifficulty, string> = { easy: 'Rookie', medium: 'Ace', hard: 'Veteran', elite: 'Legend' };
 
 const MAP_ICONS: Record<MapId, string> = {
   farmland: 'LAND · VALLEY',

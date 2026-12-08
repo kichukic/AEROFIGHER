@@ -119,7 +119,7 @@ export async function loadSettings() {
       ...(typeof parsed.sound === 'boolean' ? { sound: parsed.sound } : {}),
       ...(typeof parsed.vibration === 'boolean' ? { vibration: parsed.vibration } : {}),
       ...(parsed.orientation === 'portrait' || parsed.orientation === 'landscape' ? { orientation: parsed.orientation } : {}),
-      ...(parsed.botDifficulty === 'easy' || parsed.botDifficulty === 'medium' || parsed.botDifficulty === 'hard'
+      ...(parsed.botDifficulty === 'easy' || parsed.botDifficulty === 'medium' || parsed.botDifficulty === 'hard' || parsed.botDifficulty === 'elite'
         ? { botDifficulty: parsed.botDifficulty }
         : {}),
     });

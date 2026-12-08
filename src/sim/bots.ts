@@ -1,9 +1,26 @@
 import { PLANES, SPECIALS } from './planes';
 import { angleDiff, dist2 } from './math';
-import { Cloud, Input, isTeamMode, Plane, World } from './types';
+import { BotDifficulty, Cloud, Input, isTeamMode, Plane, World } from './types';
 import { findLockTarget, flagAtHome } from './world';
 
 const NONE: Input = { aim: null, throttle: 0.5, fire: false, missile: false, special: false };
+
+const BOT_SKILL: Record<BotDifficulty, {
+  wobble: number;
+  engageDist: number;
+  burstDur: number;
+  burstPeriod: number;
+  missileCadence: number;
+  maxMissileDist: number;
+  fireAngle: number;
+  evadeRoll: boolean;
+  afterburnChase: boolean;
+}> = {
+  easy: { wobble: 0.22, engageDist: 460, burstDur: 0.45, burstPeriod: 1.6, missileCadence: 220, maxMissileDist: 620, fireAngle: 0.16, evadeRoll: false, afterburnChase: false },
+  medium: { wobble: 0.11, engageDist: 540, burstDur: 0.65, burstPeriod: 1.4, missileCadence: 150, maxMissileDist: 720, fireAngle: 0.16, evadeRoll: false, afterburnChase: false },
+  hard: { wobble: 0.05, engageDist: 620, burstDur: 0.85, burstPeriod: 1.2, missileCadence: 90, maxMissileDist: 800, fireAngle: 0.17, evadeRoll: true, afterburnChase: false },
+  elite: { wobble: 0.015, engageDist: 720, burstDur: 1.05, burstPeriod: 1.1, missileCadence: 48, maxMissileDist: 920, fireAngle: 0.2, evadeRoll: true, afterburnChase: true },
+};
 
 /** Deterministic per-bot number in [0,1) so bots differ from each other. */
 function trait(me: Plane): number {
@@ -85,43 +102,41 @@ function dogfight(w: World, me: Plane, target: Plane, d2: number): Input {
     };
   }
 
-  // Difficulty-scaled aiming and combat parameters
-  const aimWobbleScale = diff === 'easy' ? 0.22 : diff === 'medium' ? 0.11 : 0.05;
-  const maxEngageDist = diff === 'easy' ? 460 : diff === 'medium' ? 540 : 620;
-  const burstDuration = diff === 'easy' ? 0.45 : diff === 'medium' ? 0.65 : 0.85;
-  const burstCyclePeriod = diff === 'easy' ? 1.6 : diff === 'medium' ? 1.4 : 1.2;
-  const missileCadence = diff === 'easy' ? 220 : diff === 'medium' ? 150 : 90;
-  const maxMissileDist = diff === 'easy' ? 620 : diff === 'medium' ? 720 : 800;
+  // Difficulty-scaled aiming, combat parameters & tactical afterburner
+  const skill = BOT_SKILL[diff];
 
-  // Ballistic intercept lead prediction with human-like aiming imperfection
+  // Ballistic intercept lead prediction with difficulty-scaled aiming imperfection
   const tFlight = dist / stats.bulletSpeed;
-  const lx = target.x + Math.cos(target.angle) * target.speed * tFlight;
-  const ly = target.y + Math.sin(target.angle) * target.speed * tFlight;
+  const tvx = target.vx ?? Math.cos(target.angle) * target.speed;
+  const tvy = target.vy ?? Math.sin(target.angle) * target.speed;
+  const lx = target.x + tvx * tFlight;
+  const ly = target.y + tvy * tFlight;
 
   // Aim wobble: periodic slight oscillation mimicking human stick adjustment
-  const aimWobble = Math.sin(w.time * 2.8 + trait(me) * 8) * aimWobbleScale;
+  const aimWobble = Math.sin(w.time * 2.8 + trait(me) * 8) * skill.wobble;
   const aim = Math.atan2(ly - me.y, lx - me.x) + aimWobble;
 
   const off = Math.abs(angleDiff(me.angle, aim));
 
   // Burst fire cycle: fire in short bursts with pauses between bursts
-  const burstPhase = (w.time * 1.5 + trait(me) * 5) % burstCyclePeriod;
-  const inBurst = burstPhase < burstDuration;
+  const burstPhase = (w.time * 1.5 + trait(me) * 5) % skill.burstPeriod;
+  const inBurst = burstPhase < skill.burstDur;
 
-  const fire = dist < maxEngageDist && off < 0.16 && inBurst;
+  const fire = dist < skill.engageDist && off < skill.fireAngle && inBurst;
 
   // Missile launch with measured cadence & lock check
   const missile =
     me.missiles > 0 &&
-    dist < maxMissileDist &&
+    dist < skill.maxMissileDist &&
     off < 0.28 &&
     findLockTarget(w, me) === target.id &&
-    (w.tick + me.id.length * 13) % missileCadence === 0;
+    (w.tick + me.id.length * 13) % skill.missileCadence === 0;
 
-  // Smart throttle: throttle down during sharp turns, speed up when chasing or fleeing
-  const throttle = dist < 280 ? 0.45 : dist > 850 ? 1 : 0.7;
+  // Smart throttle & high-tier tactical afterburner surge
+  const throttle = dist < 260 ? 0.38 : dist > 800 ? 1 : 0.72;
+  const afterburner = skill.afterburnChase && dist > 480 && off < 0.35 && (me.afterburner ?? 100) > 25;
 
-  return { ...NONE, aim, throttle, fire, missile };
+  return { ...NONE, aim, throttle, fire, missile, afterburner };
 }
 
 function wantSpecial(w: World, me: Plane, target: Plane | null, d2: number, chasing: boolean): boolean {
@@ -227,5 +242,11 @@ export function botInput(w: World, me: Plane): Input {
   if (avoid !== null) out = { ...out, aim: avoid, throttle: Math.min(out.throttle, 0.6) };
 
   out.special = wantSpecial(w, me, target, d2, objective && SPECIALS[me.type].kind === 'dash');
+  // Veteran & Legend bots trigger evasive barrel rolls on close missile threats
+  const skill = BOT_SKILL[w.config.botDifficulty ?? 'medium'];
+  if (skill.evadeRoll && (me.rollCd ?? 0) <= 0) {
+    const closeThreat = w.missiles.some((m) => m.target === me.id && dist2(m.x, m.y, me.x, me.y) < 220 * 220);
+    if (closeThreat) out.roll = true;
+  }
   return out;
 }

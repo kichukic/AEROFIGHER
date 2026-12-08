@@ -115,10 +115,12 @@ describe('maps', () => {
     expect(wf.pickups.length > startPickups || a.boostUntil > wf.time).toBe(true);
     expect(a.structureBonus ?? 0).toBeGreaterThan(0);
 
-    const storm = getMapHazards(wf.config, wf.time)[0];
+    const wfHazards = getMapHazards(wf.config, wf.time);
+    const storm = wfHazards[0];
     a.x = storm.x;
     a.y = storm.y;
     expect(speedMult(wf, a)).toBeGreaterThan(1.2);
+    expect(wfHazards.some((h) => h.kind === 'cyclone' && h.r >= 250)).toBe(true);
 
     const wo = createWorld(configFor('ffa', 'ocean'), two('fighter', 'fighter'));
     const rw0 = getRunway(wo.config, 0);
@@ -492,11 +494,12 @@ describe('landing track missile refill', () => {
     a.missiles = 0;
     a.hp = 40;
 
-    // 1.0 second landed -> 2 missiles & health revives
+    // 1.0 second landed -> 2 missiles & slower 10%/s health revive (40 -> 50 HP)
     for (let i = 0; i < 30; i++) step(w, { a: go({ aim: null, throttle: 0.3 }) });
     expect(a.landing).toBe(true);
     expect(a.missiles).toBe(2);
-    expect(a.hp).toBeGreaterThan(55);
+    expect(a.hp).toBeGreaterThan(48);
+    expect(a.hp).toBeLessThan(55);
 
     // 2.0 seconds total -> 4 missiles
     for (let i = 0; i < 30; i++) step(w, { a: go({ aim: null, throttle: 0.3 }) });
@@ -522,15 +525,33 @@ describe('landing track missile refill', () => {
     expect(a.hp).toBeLessThan(hpBefore + PLANES.fighter.hp * 0.12);
     expect(b.hp).toBeLessThan(enemyHpBefore);
 
-    // Move enemy away & finish servicing -> refills to 10 missiles and full HP
+    // Move enemy away & finish servicing -> refills to 10 missiles and full HP (slower 10%/s heal takes longer)
     b.x = 100;
     b.y = 100;
-    for (let i = 0; i < 160 && a.landing; i++) {
+    for (let i = 0; i < 240 && a.landing; i++) {
       step(w, { a: go({ aim: null, throttle: 0.3 }) });
     }
     expect(a.missiles).toBe(REARM_MISSILES);
     expect(a.hp).toBe(PLANES.fighter.hp);
     expect(a.landing).toBe(false);
+  });
+
+  test('elite difficulty (stage 4) engages farther, afterburns, and barrel-rolls incoming missiles', () => {
+    const w = createWorld(configFor('ffa', 'farmland', { botDifficulty: 'elite' }), [
+      { id: 'bot', name: 'Bot', team: 0, type: 'fighter', isBot: true },
+      { id: 'target', name: 'Target', team: 1, type: 'fighter', isBot: false },
+    ]);
+    park(w);
+    const [bot, target] = w.planes;
+    bot.x = 1000;
+    bot.y = 1000;
+    bot.angle = 0;
+    target.x = 1660; // 660px away — outside veteran 620px gun range, inside elite 720px range
+    target.y = 1000;
+    w.missiles.push({ id: 777, owner: 'target', team: 1, x: 1120, y: 1000, angle: Math.PI, speed: 480, target: 'bot', life: 2 });
+    const inp = botInput(w, bot);
+    expect(inp.afterburner).toBe(true);
+    expect(inp.roll).toBe(true);
   });
 
   test('damage taken while rearming is much lower than while airborne', () => {
@@ -580,18 +601,19 @@ describe('landing track missile refill', () => {
     a.missiles = 0;
     a.hp = PLANES.interceptor.hp * 0.5;
 
-    // Park 2 seconds -> 4 missiles and partial HP heal
+    // Park 2 seconds -> 4 missiles and slower 10%/s partial HP heal (0.5 -> 0.7 HP)
     for (let i = 0; i < 60; i++) step(w, { a: go({ aim: null, throttle: 0.3 }) });
     expect(a.landing).toBe(true);
     expect(a.missiles).toBe(4);
-    expect(a.hp).toBeGreaterThan(PLANES.interceptor.hp * 0.8);
+    expect(a.hp).toBeGreaterThan(PLANES.interceptor.hp * 0.65);
+    expect(a.hp).toBeLessThan(PLANES.interceptor.hp * 0.8);
 
     // Throttle up to take off early -> keeps all 4 missiles and healed HP!
     step(w, { a: go({ aim: 0, throttle: 0.9 }) });
     expect(a.landing).toBe(false);
     expect(a.rearmProgress).toBe(0);
     expect(a.missiles).toBe(4);
-    expect(a.hp).toBeGreaterThan(PLANES.interceptor.hp * 0.8);
+    expect(a.hp).toBeGreaterThan(PLANES.interceptor.hp * 0.65);
   });
 });
 
