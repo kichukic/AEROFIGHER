@@ -5,7 +5,7 @@ import { MAPS, MapPalette } from '../sim/maps';
 import { findAutoFireTarget, findLockTarget, FLAG_RADIUS, getRunway, REARM_DURATION, REARM_MISSILES } from '../sim/world';
 import { GameSession } from './session';
 import { drawPlane, drawPlaneShadow, planeScheme } from './planeArt';
-import { drawCachedGround, drawCachedTrees, getTerrain } from './terrainArt';
+import { drawCachedGround, drawCachedTrees, drawShatteredStumps, getTerrain, ShatteredTreeStump } from './terrainArt';
 
 // ---------- Palette (Sky Force Reloaded Cinematic Sci-Fi Theme) ----------
 export const COLORS = {
@@ -105,6 +105,10 @@ let cache: {
   partCanopyGlass: SkPath;
   partCowling: SkPath;
   partStrut: SkPath;
+  woodLogPath: SkPath;
+  treeBranchPath: SkPath;
+  leafShardPath: SkPath;
+  woodSplinterPath: SkPath;
   fill: Record<string, SkPaint>;
   outline: SkPaint;
   font: SkFont;
@@ -300,6 +304,10 @@ function getCache() {
     partCanopyGlass: polyPath([[-0.75, -0.2], [0.8, -0.45], [0.35, 0.55], [-0.4, 0.3]]),
     partCowling: polyPath([[-0.85, -0.55], [0.7, -0.55], [0.95, 0.25], [0.25, 0.45], [-0.6, 0.38]]),
     partStrut: polyPath([[-1.1, -0.14], [0.1, -0.18], [1.15, 0.08], [1.05, 0.28], [0.05, 0.06], [-1.05, 0.12]]),
+    woodLogPath: polyPath([[-1.1, -0.26], [0.9, -0.22], [1.25, -0.04], [0.85, 0.24], [-1.15, 0.22], [-0.95, 0.02]]),
+    treeBranchPath: polyPath([[-1.0, 0], [0.1, -0.2], [0.9, -0.75], [0.45, -0.05], [1.15, 0.25], [0.25, 0.2], [-0.3, 0.7]]),
+    leafShardPath: Skia.Path.MakeFromSVGString('M -0.9 0 Q 0 -0.65 1.05 0 Q 0 0.65 -0.9 0 Z')!,
+    woodSplinterPath: polyPath([[-1.1, -0.1], [1.2, 0], [-1.0, 0.14]]),
     fill: {},
     outline: paint('#1b1b2f', 0.12),
     font,
@@ -385,6 +393,9 @@ function getCache() {
       partGlassGlint: paint('#e0f2fe', 0, 0.9),
       partRivet: paint('#cbd5e1'),
       partOil: paint('#0f172a', 0, 0.82),
+      woodBark: paint('#4a2c14'),
+      woodCore: paint('#d6b37c'),
+      woodSplinter: paint('#c29b61'),
     },
   };
   return cache;
@@ -429,7 +440,7 @@ interface Fx {
   y: number;
   age: number;
   life: number;
-  kind: 'boom' | 'smallboom' | 'spark' | 'flare' | 'flak' | 'dash' | 'dmgText' | 'smokePuff' | 'fireEmber' | 'shockwave' | 'shrapnel' | 'casing' | 'cloak' | 'overdrive' | 'cloudVapor' | 'cloudMist' | 'cloudTrail' | 'groundShockwave' | 'groundFireball' | 'groundSmoke' | 'engineTrail' | 'jetPart' | 'rivet' | 'oilDrop';
+  kind: 'boom' | 'smallboom' | 'spark' | 'flare' | 'flak' | 'dash' | 'dmgText' | 'smokePuff' | 'fireEmber' | 'shockwave' | 'shrapnel' | 'casing' | 'cloak' | 'overdrive' | 'cloudVapor' | 'cloudMist' | 'cloudTrail' | 'groundShockwave' | 'groundFireball' | 'groundSmoke' | 'engineTrail' | 'jetPart' | 'rivet' | 'oilDrop' | 'woodLog' | 'treeBranch' | 'leafShard' | 'woodSplinter';
   vx?: number;
   vy?: number;
   text?: string;
@@ -498,6 +509,11 @@ export class FxSystem {
   groundWakes: GroundWake[] = [];
   hitArcs: HitArc[] = [];
   hitMarkers: HitMarker[] = [];
+  shatteredTreeIds = new Set<number>();
+  shatteredStumps: ShatteredTreeStump[] = [];
+  shatteredClipPath: SkPath | null = null;
+  private pendingTreeBlasts: { x: number; y: number }[] = [];
+  private terrainKey = '';
   planeMoisture: Record<string, number> = {};
   private prevFast: Record<string, boolean> = {};
   private prevHp: Record<string, number> = {};
@@ -655,6 +671,7 @@ export class FxSystem {
             life: 14.0,
           });
           if (this.craters.length > 35) this.craters.splice(0, this.craters.length - 35);
+          this.pendingTreeBlasts.push({ x: e.x, y: e.y });
 
           // Kinetic ground shockwave blast ring
           this.list.push({
@@ -893,8 +910,144 @@ export class FxSystem {
     if (this.list.length > 900) this.list.splice(0, this.list.length - 900);
   }
 
-  update(dt: number, planes?: Plane[], clouds?: Cloud[], worldTime = 0, missiles?: Missile[], mapId?: MapId) {
+  private shatterTreesAt(bx: number, by: number, mapId: MapId, arenaW: number, arenaH: number) {
+    const terrain = getTerrain(mapId, arenaW, arenaH);
+    const blastRadius = 145;
+    let addedStumps = false;
+
+    for (let i = 0; i < terrain.trees.length; i++) {
+      if (this.shatteredTreeIds.has(i)) continue;
+      const tr = terrain.trees[i];
+      const dx = tr.x - bx;
+      const dy = tr.y - by;
+      const reach = blastRadius + tr.r;
+      if (dx * dx + dy * dy > reach * reach) continue;
+
+      this.shatteredTreeIds.add(i);
+      const baseAngle = Math.atan2(dy, dx);
+      this.shatteredStumps.push({
+        x: tr.x,
+        y: tr.y,
+        r: tr.r,
+        type: tr.type,
+        angle: baseAngle,
+      });
+      addedStumps = true;
+
+      // 1) Splintered timber logs flying outward from the blast
+      for (let k = 0; k < 4; k++) {
+        const a = baseAngle + (Math.random() - 0.5) * 1.3;
+        const spd = 110 + Math.random() * 125;
+        this.list.push({
+          x: tr.x + (Math.random() - 0.5) * 8,
+          y: tr.y + (Math.random() - 0.5) * 8,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          age: 0,
+          life: 0.9 + Math.random() * 0.55,
+          kind: 'woodLog',
+          radius: 4.5 + Math.random() * 3.8,
+          flutter: 8 + Math.random() * 10,
+          angle: Math.random() * Math.PI * 2,
+          vAngle: (Math.random() - 0.5) * 20,
+        });
+      }
+
+      // 2) Torn leafy branches / pine boughs / palm fronds
+      const branchColors =
+        tr.type === 'palm'
+          ? ['#2a6b22', '#4aad3a', '#7dd66a']
+          : tr.type === 'pine'
+            ? ['#183d21', '#254714', '#32753a']
+            : ['#1c4217', '#3c802b', '#62b047'];
+      for (let k = 0; k < 4; k++) {
+        const a = baseAngle + (Math.random() - 0.5) * 1.9;
+        const spd = 95 + Math.random() * 115;
+        this.list.push({
+          x: tr.x + (Math.random() - 0.5) * tr.r * 0.7,
+          y: tr.y + (Math.random() - 0.5) * tr.r * 0.7,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          age: 0,
+          life: 0.95 + Math.random() * 0.5,
+          kind: 'treeBranch',
+          color: branchColors[k % branchColors.length],
+          radius: 4.5 + Math.random() * 3.5,
+          flutter: 9 + Math.random() * 12,
+          angle: Math.random() * Math.PI * 2,
+          vAngle: (Math.random() - 0.5) * 18,
+        });
+      }
+
+      // 3) Sharp flying wood splinters
+      for (let k = 0; k < 10; k++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 135 + Math.random() * 165;
+        this.list.push({
+          x: tr.x,
+          y: tr.y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          age: 0,
+          life: 0.65 + Math.random() * 0.45,
+          kind: 'woodSplinter',
+          radius: 3.5 + Math.random() * 3.0,
+          angle: a,
+          vAngle: (Math.random() - 0.5) * 24,
+        });
+      }
+
+      // 4) Swirling shattered leaves & pine needles
+      for (let k = 0; k < 14; k++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 65 + Math.random() * 155;
+        this.list.push({
+          x: tr.x + (Math.random() - 0.5) * tr.r,
+          y: tr.y + (Math.random() - 0.5) * tr.r,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          age: 0,
+          life: 1.05 + Math.random() * 0.65,
+          kind: 'leafShard',
+          color: branchColors[k % branchColors.length],
+          radius: 2.6 + Math.random() * 2.4,
+          flutter: 11 + Math.random() * 14,
+          angle: Math.random() * Math.PI * 2,
+          vAngle: (Math.random() - 0.5) * 22,
+        });
+      }
+    }
+
+    if (addedStumps) {
+      const svg = this.shatteredStumps
+        .map((st) => {
+          const cr = st.r * 1.32;
+          const cx = st.x + st.r * 0.08;
+          const cy = st.y + st.r * 0.08;
+          return `M ${cx - cr} ${cy} A ${cr} ${cr} 0 1 0 ${cx + cr} ${cy} A ${cr} ${cr} 0 1 0 ${cx - cr} ${cy} Z`;
+        })
+        .join(' ');
+      this.shatteredClipPath = Skia.Path.MakeFromSVGString(svg);
+    }
+  }
+
+  update(dt: number, planes?: Plane[], clouds?: Cloud[], worldTime = 0, missiles?: Missile[], mapId?: MapId, arenaW = 0, arenaH = 0) {
     this.simTime += dt;
+    if (mapId && arenaW > 0 && arenaH > 0) {
+      const tKey = `${mapId}_${arenaW}_${arenaH}`;
+      if (this.terrainKey !== tKey) {
+        this.terrainKey = tKey;
+        this.shatteredTreeIds.clear();
+        this.shatteredStumps = [];
+        this.shatteredClipPath = null;
+      }
+      if (this.pendingTreeBlasts.length > 0) {
+        for (const blast of this.pendingTreeBlasts) {
+          this.shatterTreesAt(blast.x, blast.y, mapId, arenaW, arenaH);
+        }
+        this.pendingTreeBlasts = [];
+      }
+    }
     // 0) Update ground craters & directional hit arcs
     for (let i = 0; i < this.craters.length; i++) {
       this.craters[i].age += dt;
@@ -932,9 +1085,13 @@ export class FxSystem {
       if (f.vx) f.x += f.vx * dt;
       if (f.vy) f.y += f.vy * dt;
       if (f.vAngle) f.angle = (f.angle ?? 0) + f.vAngle * dt;
-      if (f.kind === 'shrapnel' || f.kind === 'jetPart' || f.kind === 'rivet' || f.kind === 'oilDrop') {
-        f.vx = (f.vx ?? 0) * (f.kind === 'jetPart' ? 0.965 : 0.97);
-        f.vy = (f.vy ?? 0) * (f.kind === 'jetPart' ? 0.965 : 0.97);
+      if (f.kind === 'shrapnel' || f.kind === 'jetPart' || f.kind === 'rivet' || f.kind === 'oilDrop' || f.kind === 'woodLog' || f.kind === 'woodSplinter') {
+        f.vx = (f.vx ?? 0) * (f.kind === 'jetPart' ? 0.965 : f.kind === 'woodLog' ? 0.95 : 0.97);
+        f.vy = (f.vy ?? 0) * (f.kind === 'jetPart' ? 0.965 : f.kind === 'woodLog' ? 0.95 : 0.97);
+      }
+      if (f.kind === 'treeBranch' || f.kind === 'leafShard') {
+        f.vx = (f.vx ?? 0) * 0.91;
+        f.vy = (f.vy ?? 0) * 0.91;
       }
       if (f.kind === 'jetPart' && f.hot && Math.random() < dt * 11 && this.list.length < 850) {
         this.list.push({
@@ -1692,8 +1849,9 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
   // Persistent scorched ground impact craters and splash waves
   drawGroundCraters(canvas, fx.craters, visible, c, w.config.map);
 
-  // 2D Trees & Forest groves (pre-rasterized GPU texture)
-  drawCachedTrees(canvas, w.config.map, arenaW, arenaH, visible);
+  // 2D Trees & Forest groves (pre-rasterized GPU texture, subtracting shattered trees)
+  drawCachedTrees(canvas, w.config.map, arenaW, arenaH, visible, fx.shatteredClipPath, fx.shatteredTreeIds);
+  drawShatteredStumps(canvas, fx.shatteredStumps, visible);
 
   // Soft atmospheric cloud shadows projected onto the ground terrain
   drawCloudGroundShadows(canvas, w.clouds, visible, fx, c);
@@ -2553,6 +2711,61 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       canvas.drawLine(f.x - (f.vx ?? 0) * 0.025, f.y - (f.vy ?? 0) * 0.025, f.x, f.y, c.p.partOil);
       canvas.drawCircle(f.x, f.y, r * (1 - t * 0.35), c.p.partOil);
       c.p.partOil.setAlphaf(0.82);
+    } else if (f.kind === 'woodLog') {
+      const alpha = Math.max(0, 1 - t * 0.72);
+      const size = (f.radius ?? 5.5) * (1 - t * 0.2);
+      const flipY = 0.45 + 0.55 * Math.abs(Math.cos(f.age * (f.flutter ?? 10)));
+      canvas.save();
+      canvas.translate(f.x, f.y);
+      canvas.rotate(((f.angle ?? 0) * 180) / Math.PI, 0, 0);
+      canvas.scale(size, size * flipY);
+      c.p.woodBark.setAlphaf(alpha);
+      canvas.drawPath(c.woodLogPath, c.p.woodBark);
+      c.p.woodCore.setAlphaf(alpha * 0.92);
+      canvas.drawCircle(0.85, 0, 0.22, c.p.woodCore);
+      canvas.drawCircle(-0.9, 0.02, 0.2, c.p.woodCore);
+      c.p.partOutline.setAlphaf(alpha * 0.85);
+      canvas.drawPath(c.woodLogPath, c.p.partOutline);
+      canvas.restore();
+    } else if (f.kind === 'treeBranch') {
+      const alpha = Math.max(0, 1 - t * 0.78);
+      const size = (f.radius ?? 5) * (1 - t * 0.22);
+      const flipY = 0.4 + 0.6 * Math.abs(Math.cos(f.age * (f.flutter ?? 11)));
+      const bPaint = fillFor(f.color ?? '#3c802b');
+      bPaint.setAlphaf(alpha);
+      canvas.save();
+      canvas.translate(f.x, f.y);
+      canvas.rotate(((f.angle ?? 0) * 180) / Math.PI, 0, 0);
+      canvas.scale(size, size * flipY);
+      canvas.drawPath(c.treeBranchPath, bPaint);
+      c.p.partOutline.setAlphaf(alpha * 0.7);
+      canvas.drawPath(c.treeBranchPath, c.p.partOutline);
+      canvas.restore();
+      bPaint.setAlphaf(1);
+    } else if (f.kind === 'leafShard') {
+      const alpha = Math.max(0, 1 - t * 0.82);
+      const size = (f.radius ?? 3.2) * (1 - t * 0.15);
+      const flipY = 0.25 + 0.75 * Math.abs(Math.cos(f.age * (f.flutter ?? 14)));
+      const lPaint = fillFor(f.color ?? '#62b047');
+      lPaint.setAlphaf(alpha);
+      canvas.save();
+      canvas.translate(f.x, f.y);
+      canvas.rotate(((f.angle ?? 0) * 180) / Math.PI, 0, 0);
+      canvas.scale(size, size * flipY);
+      canvas.drawPath(c.leafShardPath, lPaint);
+      canvas.restore();
+      lPaint.setAlphaf(1);
+    } else if (f.kind === 'woodSplinter') {
+      const alpha = Math.max(0, 1 - t * 0.85);
+      const size = f.radius ?? 4;
+      c.p.woodSplinter.setAlphaf(alpha);
+      canvas.save();
+      canvas.translate(f.x, f.y);
+      canvas.rotate(((f.angle ?? 0) * 180) / Math.PI, 0, 0);
+      canvas.scale(size, size);
+      canvas.drawPath(c.woodSplinterPath, c.p.woodSplinter);
+      canvas.restore();
+      c.p.woodSplinter.setAlphaf(1);
     } else if (f.kind === 'shrapnel') {
       const alpha = Math.max(0, 1 - t * 0.8);
       const len = f.radius ?? 6;

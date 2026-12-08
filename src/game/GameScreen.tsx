@@ -233,7 +233,7 @@ export function GameScreen() {
       const events = session.update(dt);
       handleEvents(events);
       feedback.update(dt, events, inputRef.current, cam);
-      fx.update(dt, session.world.planes, session.world.clouds, session.world.time, session.world.missiles, session.world.config.map);
+      fx.update(dt, session.world.planes, session.world.clouds, session.world.time, session.world.missiles, session.world.config.map, session.world.config.arenaW, session.world.config.arenaH);
 
       // Look-Ahead Camera + Dynamic Speed Zoom + Missile Lock Progression
       const me = session.world.planes.find((p) => p.id === session.myId);

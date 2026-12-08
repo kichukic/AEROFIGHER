@@ -1,10 +1,12 @@
 import {
+  ClipOp,
   PaintStyle,
   SkCanvas,
   SkFont,
   Skia,
   SkImage,
   SkPaint,
+  SkPath,
   StrokeCap,
   matchFont,
 } from '@shopify/react-native-skia';
@@ -43,6 +45,14 @@ export interface TerrainTree {
   r: number;
   shade: number; // 0, 1, 2
   type: 'oak' | 'pine' | 'palm';
+}
+
+export interface ShatteredTreeStump {
+  x: number;
+  y: number;
+  r: number;
+  type: 'oak' | 'pine' | 'palm';
+  angle: number; // radial blast direction away from rocket crater
 }
 
 export interface NavalPlatform {
@@ -161,6 +171,8 @@ export function drawCachedTrees(
   arenaW: number,
   arenaH: number,
   visible: (x: number, y: number, pad: number) => boolean,
+  shatteredClipPath?: SkPath | null,
+  shatteredIds?: Set<number>,
 ): void {
   const key = `${mapId}_${arenaW}_${arenaH}`;
   const terrain = getTerrain(mapId, arenaW, arenaH);
@@ -171,6 +183,10 @@ export function drawCachedTrees(
   }
   const img = treesImgCache[key];
   if (img) {
+    if (shatteredClipPath) {
+      canvas.save();
+      canvas.clipPath(shatteredClipPath, ClipOp.Difference, false);
+    }
     canvas.drawImageRect(
       img,
       Skia.XYWHRect(0, 0, img.width(), img.height()),
@@ -178,8 +194,11 @@ export function drawCachedTrees(
       cachedImagePaint,
       true,
     );
+    if (shatteredClipPath) {
+      canvas.restore();
+    }
   } else {
-    drawTrees(canvas, terrain.trees, visible, mapId);
+    drawTrees(canvas, terrain.trees, visible, mapId, shatteredIds);
   }
 }
 
@@ -357,6 +376,9 @@ interface TerrainPaints {
   treeShadowSoft: SkPaint;
   treeHighlight: SkPaint;
   treeBark: SkPaint;
+  stumpScorch: SkPaint;
+  stumpWood: SkPaint;
+  stumpSplinter: SkPaint;
 }
 
 let paints: TerrainPaints | null = null;
@@ -406,6 +428,9 @@ function getPaints(): TerrainPaints {
     treeShadowSoft: paint('#000000', 0, 0.35),
     treeHighlight: paint('#a8e890', 0, 0.65),
     treeBark: paint('#2a1c0e', 0, 0.9),
+    stumpScorch: paint('#0c0a09', 0, 0.58),
+    stumpWood: paint('#d6b37c', 0, 0.95),
+    stumpSplinter: paint('#926c3e', 2, 0.9),
   };
   return paints;
 }
@@ -601,13 +626,16 @@ export function drawTrees(
   trees: TerrainTree[],
   visible: (x: number, y: number, pad: number) => boolean,
   mapId: MapId,
+  shatteredIds?: Set<number>,
 ) {
   const p = getPaints();
   const isPalm = mapId === 'desert' || mapId === 'canyon' || mapId === 'ocean';
   const isPine = mapId === 'arctic';
 
   // Step 1: Deep ground shadows for all trees (drawn first so canopies overlap them)
-  for (const t of trees) {
+  for (let i = 0; i < trees.length; i++) {
+    if (shatteredIds?.has(i)) continue;
+    const t = trees[i];
     if (!visible(t.x, t.y, t.r + 35)) continue;
     // Large, soft elliptical shadow offset to bottom-right (sun from upper-left)
     p.treeShadowSoft.setAlphaf(0.32);
@@ -623,7 +651,9 @@ export function drawTrees(
   }
 
   // Step 2: Tree canopies with rich detail
-  for (const t of trees) {
+  for (let i = 0; i < trees.length; i++) {
+    if (shatteredIds?.has(i)) continue;
+    const t = trees[i];
     if (!visible(t.x, t.y, t.r + 35)) continue;
     const s = t.shade % 3;
 
@@ -779,5 +809,52 @@ export function drawTrees(
       // Center trunk / core dark spot
       canvas.drawCircle(t.x, t.y, t.r * 0.14, p.treeCore);
     }
+  }
+}
+
+/** Draw charred splintered tree stumps and toppled broken logs where rockets shattered trees. */
+export function drawShatteredStumps(
+  canvas: SkCanvas,
+  stumps: ShatteredTreeStump[],
+  visible: (x: number, y: number, pad: number) => boolean,
+) {
+  if (stumps.length === 0) return;
+  const p = getPaints();
+  for (const st of stumps) {
+    if (!visible(st.x, st.y, st.r * 2)) continue;
+    const stumpR = Math.max(4, st.r * 0.34);
+
+    // 1) Uprooted dark soil & scorch ring
+    canvas.drawCircle(st.x, st.y, st.r * 0.78, p.stumpScorch);
+
+    // 2) Toppled broken log trunk knocked outward along the blast shockwave
+    const cosA = Math.cos(st.angle);
+    const sinA = Math.sin(st.angle);
+    const logX = st.x + cosA * (st.r * 0.72);
+    const logY = st.y + sinA * (st.r * 0.72);
+    const logEndX = logX + cosA * (st.r * 0.85);
+    const logEndY = logY + sinA * (st.r * 0.85);
+    p.treeBark.setStrokeWidth(stumpR * 1.15);
+    p.treeBark.setStyle(PaintStyle.Stroke);
+    p.treeBark.setStrokeCap(StrokeCap.Round);
+    canvas.drawLine(logX, logY, logEndX, logEndY, p.treeBark);
+    p.treeBark.setStyle(PaintStyle.Fill);
+    canvas.drawCircle(logX, logY, stumpR * 0.45, p.stumpWood);
+    canvas.drawCircle(logEndX, logEndY, stumpR * 0.35, p.stumpWood);
+
+    // 3) Jagged snapped trunk base & radiating splinters
+    for (let k = 0; k < 5; k++) {
+      const a = st.angle + (k / 5) * Math.PI * 2;
+      canvas.drawLine(
+        st.x,
+        st.y,
+        st.x + Math.cos(a) * stumpR * 1.55,
+        st.y + Math.sin(a) * stumpR * 1.55,
+        p.stumpSplinter,
+      );
+    }
+    canvas.drawCircle(st.x, st.y, stumpR, p.treeBark);
+    canvas.drawCircle(st.x, st.y, stumpR * 0.65, p.stumpWood);
+    canvas.drawCircle(st.x, st.y, stumpR * 0.25, p.stumpScorch);
   }
 }
