@@ -3,7 +3,7 @@
   "identifier": "com.aerofighter.game.source",
   "subtitle": "Arcade Air Combat Simulator",
   "description": "Fast-paced top-down aerial combat game with real-time multiplayer, homing missiles, and arcade killstreaks.",
-  "iconURL": "https://raw.githubusercontent.com/kichukic/AEROFIGHER/master/assets/icon.png",
+  "iconURL": "https://raw.githubusercontent.com/kichukic/AEROFIGHER/dev/assets/icon.png",
   "website": "https://github.com/kichukic/AEROFIGHER",
   "tintColor": "#00e5ff",
   "apps": [
@@ -13,11 +13,11 @@
       "developerName": "kichukic",
       "subtitle": "Arcade air combat",
       "localizedDescription": "Fast-paced top-down aerial dogfights, breakable homing missiles, air-drop supply crates, and arcade killstreak perks.",
-      "iconURL": "https://raw.githubusercontent.com/kichukic/AEROFIGHER/master/assets/icon.png",
+      "iconURL": "https://raw.githubusercontent.com/kichukic/AEROFIGHER/dev/assets/icon.png",
       "tintColor": "#00e5ff",
       "category": "games",
       "screenshots": [
-        "https://raw.githubusercontent.com/kichukic/AEROFIGHER/master/assets/icon.png"
+        "https://raw.githubusercontent.com/kichukic/AEROFIGHER/dev/assets/icon.png"
       ],
       "versions": [
         {

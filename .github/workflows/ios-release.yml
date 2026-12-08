@@ -107,6 +107,7 @@ jobs:
           echo "bundle_id=${BUNDLE_ID}" >> "$GITHUB_OUTPUT"
           echo "app_name=${APP_NAME}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "default_branch=${{ github.event.repository.default_branch || 'dev' }}" >> "$GITHUB_OUTPUT"
           echo "==> Target App: ${APP_NAME} (${BUNDLE_ID}) v${APP_VERSION} (Tag: ${TAG})"
 
       - name: 5. Install npm dependencies
@@ -270,13 +271,14 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
           BUNDLE_ID: ${{ steps.meta.outputs.bundle_id }}
           APP_NAME: ${{ steps.meta.outputs.app_name }}
+          DEFAULT_BRANCH: ${{ steps.meta.outputs.default_branch }}
           DEV_SIGNED: ${{ steps.devsign.outputs.signed }}
           DEV_EXPIRES: ${{ steps.devsign.outputs.expires }}
         run: |
           set -euo pipefail
           # Pre-existing repo copy lets the generator keep older versions listed.
           ./scripts/generate-altstore-source.sh \
-            --repo "$REPO" --tag "$TAG" --version "$VERSION" \
+            --repo "$REPO" --branch "$DEFAULT_BRANCH" --tag "$TAG" --version "$VERSION" \
             --bundle-id "$BUNDLE_ID" --app-name "$APP_NAME" \
             --size "$ipa_size" --app "$altstore_app" \
             --previous altstore-source.json \
@@ -298,7 +300,7 @@ jobs:
           ${DEV_LINE}
 
           ### Install with AltStore / SideStore
-          Add this source: \`https://raw.githubusercontent.com/${REPO}/master/altstore-source.json\`
+          Add this source: \`https://raw.githubusercontent.com/${REPO}/${DEFAULT_BRANCH}/altstore-source.json\`
           — or download \`${APP_NAME}.ipa\` and open it in AltStore/SideStore (My Apps → +).
 
           ### Free Apple ID limits (set by Apple)
@@ -343,22 +345,28 @@ jobs:
               "${FLAGS[@]}"
           fi
 
-      - name: 14. Update altstore-source.json on master
+      - name: 14. Update altstore-source.json on default branch
         if: github.event.inputs.draft != 'true'
+        env:
+          DEFAULT_BRANCH: ${{ steps.meta.outputs.default_branch }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          # Tag builds run on a detached HEAD; commit on top of the latest master.
+          # Tag builds run on a detached HEAD; commit on top of the latest default branch.
           for attempt in 1 2 3; do
-            git fetch origin master
-            git checkout -B master origin/master
-            cp release-assets/altstore-source.json altstore-source.json
-            git add altstore-source.json
-            git diff --cached --quiet && { echo "Source unchanged"; exit 0; }
-            git commit -m "chore(altstore): update source for ${{ steps.meta.outputs.version }}"
-            git push origin master && exit 0
-            echo "Push rejected (attempt $attempt), retrying..."; sleep 5
+            if (
+              git fetch origin "$DEFAULT_BRANCH" &&
+              git checkout -B "$DEFAULT_BRANCH" "origin/$DEFAULT_BRANCH" &&
+              cp release-assets/altstore-source.json altstore-source.json &&
+              git add altstore-source.json &&
+              (git diff --cached --quiet || git commit -m "chore(altstore): update source for ${{ steps.meta.outputs.version }}") &&
+              git push origin "$DEFAULT_BRANCH"
+            ); then
+              exit 0
+            fi
+            echo "Push or sync failed (attempt $attempt), retrying..."
+            sleep 5
           done
           echo "::warning::Could not push altstore-source.json; the copy attached to the release is still valid."
 

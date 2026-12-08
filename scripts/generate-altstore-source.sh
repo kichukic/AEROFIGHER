@@ -15,12 +15,13 @@
 #     [--app path/to/AeroFighter.app] [--previous altstore-source.json] [--out altstore-source.json]
 set -euo pipefail
 
-REPO="kichukic/AEROFIGHER"; TAG=""; VERSION=""; BUNDLE_ID="com.aerofighter.game"
+REPO="kichukic/AEROFIGHER"; BRANCH="dev"; TAG=""; VERSION=""; BUNDLE_ID="com.aerofighter.game"
 APP_NAME="AeroFighter"; SIZE="0"; APP=""; PREVIOUS=""; OUT="altstore-source.json"
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo) REPO="$2"; shift 2 ;;
+    --branch) BRANCH="$2"; shift 2 ;;
     --tag) TAG="$2"; shift 2 ;;
     --version) VERSION="$2"; shift 2 ;;
     --bundle-id) BUNDLE_ID="$2"; shift 2 ;;
@@ -41,20 +42,20 @@ if [ -n "$APP" ] && [ -d "$APP" ] && command -v codesign >/dev/null 2>&1; then
   ENT_XML=$(codesign -d --entitlements - --xml "$APP" 2>/dev/null || true)
 fi
 
-export REPO TAG VERSION BUNDLE_ID APP_NAME SIZE APP PREVIOUS OUT ENT_XML
+export REPO BRANCH TAG VERSION BUNDLE_ID APP_NAME SIZE APP PREVIOUS OUT ENT_XML
 
 python3 -I - <<'PY'
 import datetime, json, os, plistlib
 
 env = os.environ
-repo, tag, version = env["REPO"], env["TAG"], env["VERSION"]
+repo, branch, tag, version = env["REPO"], env.get("BRANCH", "dev"), env["TAG"], env["VERSION"]
 bundle_id, app_name = env["BUNDLE_ID"], env["APP_NAME"]
 size = int(env.get("SIZE") or 0)
 app, previous, out = env.get("APP", ""), env.get("PREVIOUS", ""), env["OUT"]
 
 now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 ipa_url = f"https://github.com/{repo}/releases/download/{tag}/{app_name}.ipa"
-icon_url = f"https://raw.githubusercontent.com/{repo}/master/assets/icon.png"
+icon_url = f"https://raw.githubusercontent.com/{repo}/{branch}/assets/icon.png"
 owner = repo.split("/")[0]
 
 min_os = "16.4"  # Expo SDK 58 minimum
