@@ -2211,6 +2211,14 @@ const tornadoSprites: {
   partWingWhite: LoadedSprite | null;
   partShrapnel: LoadedSprite | null;
   cannonAtlas: LoadedSprite | null;
+  structSamTwin: LoadedSprite | null;
+  structMlrsTank: LoadedSprite | null;
+  structSamQuad: LoadedSprite | null;
+  structDesertAa: LoadedSprite | null;
+  structSilo: LoadedSprite | null;
+  structFlak: LoadedSprite | null;
+  structSandbag: LoadedSprite | null;
+  structRuined: LoadedSprite | null;
 } = {
   funnel: null,
   whirlOcean: null,
@@ -2232,6 +2240,14 @@ const tornadoSprites: {
   partWingWhite: null,
   partShrapnel: null,
   cannonAtlas: null,
+  structSamTwin: null,
+  structMlrsTank: null,
+  structSamQuad: null,
+  structDesertAa: null,
+  structSilo: null,
+  structFlak: null,
+  structSandbag: null,
+  structRuined: null,
 };
 
 const CANNON_CELL_RECTS: SkRect[][] = Array.from({ length: 8 }, (_, style) =>
@@ -2311,6 +2327,14 @@ export function warmTornadoSprites(): void {
   loadSkiaSprite(require('../../assets/part_wing_white.png')).then((s) => { tornadoSprites.partWingWhite = s; });
   loadSkiaSprite(require('../../assets/part_shrapnel.png')).then((s) => { tornadoSprites.partShrapnel = s; });
   loadSkiaSprite(require('../../assets/cannon_atlas.png')).then((s) => { tornadoSprites.cannonAtlas = s; });
+  loadSkiaSprite(require('../../assets/structure_sam_twin.png')).then((s) => { tornadoSprites.structSamTwin = s; });
+  loadSkiaSprite(require('../../assets/structure_mlrs_tank.png')).then((s) => { tornadoSprites.structMlrsTank = s; });
+  loadSkiaSprite(require('../../assets/structure_sam_quad.png')).then((s) => { tornadoSprites.structSamQuad = s; });
+  loadSkiaSprite(require('../../assets/structure_desert_aa.png')).then((s) => { tornadoSprites.structDesertAa = s; });
+  loadSkiaSprite(require('../../assets/structure_silo.png')).then((s) => { tornadoSprites.structSilo = s; });
+  loadSkiaSprite(require('../../assets/structure_flak.png')).then((s) => { tornadoSprites.structFlak = s; });
+  loadSkiaSprite(require('../../assets/structure_sandbag.png')).then((s) => { tornadoSprites.structSandbag = s; });
+  loadSkiaSprite(require('../../assets/structure_ruined.png')).then((s) => { tornadoSprites.structRuined = s; });
 }
 
 function drawSpriteBox(
@@ -2608,8 +2632,12 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       if (st.hp <= 0) {
         c.p.craterSoot.setAlphaf(0.75);
         canvas.drawCircle(st.x, st.y, st.r * 0.95, c.p.craterSoot);
-        c.p.craterBowl.setAlphaf(0.8);
-        canvas.drawCircle(st.x, st.y, st.r * 0.5, c.p.craterBowl);
+        if (!isOceanMap && tornadoSprites.structRuined) {
+          drawCenteredSprite(canvas, tornadoSprites.structRuined, st.x, st.y, st.r * 1.48, ((st.id * 73) % 4) * 90, 1, 0.95, c.p.tornadoSprite);
+        } else {
+          c.p.craterBowl.setAlphaf(0.8);
+          canvas.drawCircle(st.x, st.y, st.r * 0.5, c.p.craterBowl);
+        }
         c.p.craterSoot.setAlphaf(0.7);
         c.p.craterBowl.setAlphaf(0.88);
         continue;
@@ -2619,38 +2647,62 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       canvas.save();
       canvas.translate(st.x, st.y);
       if (st.kind === 'aa_bunker') {
-        canvas.drawCircle(4, 6, st.r, c.p.shadow);
-        canvas.drawCircle(0, 0, st.r, fillFor('#334155'));
-        canvas.drawCircle(0, 0, st.r * 0.72, fillFor('#475569'));
-        canvas.rotate(((st.angle ?? time) * 180) / Math.PI, 0, 0);
-        const barrelP = strokeFor('#0f172a', 4);
-        canvas.drawLine(0, -5, st.r * 1.1, -5, barrelP);
-        canvas.drawLine(0, 5, st.r * 1.1, 5, barrelP);
-        canvas.drawCircle(0, 0, 7, fillFor('#f97316'));
+        const aimDeg = ((st.angle ?? (Math.sin(time * 0.7 + st.id * 1.9) * 1.1)) * 180) / Math.PI;
+        const bunkerSprite =
+          st.id % 3 === 1 ? tornadoSprites.structFlak :
+          st.id % 3 === 2 ? tornadoSprites.structSandbag :
+          tornadoSprites.structMlrsTank;
+        if (bunkerSprite) {
+          canvas.drawCircle(5, 7, st.r * 1.2, c.p.shadow);
+          drawCenteredSprite(canvas, bunkerSprite, 0, 0, st.r * 1.55, aimDeg, 1, 1, c.p.tornadoSprite);
+        } else {
+          canvas.drawCircle(4, 6, st.r, c.p.shadow);
+          canvas.drawCircle(0, 0, st.r, fillFor('#334155'));
+          canvas.drawCircle(0, 0, st.r * 0.72, fillFor('#475569'));
+          canvas.rotate(aimDeg, 0, 0);
+          const barrelP = strokeFor('#0f172a', 4);
+          canvas.drawLine(0, -5, st.r * 1.1, -5, barrelP);
+          canvas.drawLine(0, 5, st.r * 1.1, 5, barrelP);
+          canvas.drawCircle(0, 0, 7, fillFor('#f97316'));
+        }
       } else if (st.kind === 'fuel_silo') {
-        for (const ox of [-10, 10]) {
-          canvas.drawCircle(ox + 3, 5, 13, c.p.shadow);
-          canvas.drawCircle(ox, 0, 13, fillFor('#dc2626'));
-          canvas.drawCircle(ox, 0, 8, fillFor('#f8fafc'));
-          canvas.drawCircle(ox, 0, 4, fillFor('#fbbf24'));
+        if (tornadoSprites.structSilo) {
+          canvas.drawCircle(5, 7, st.r * 1.25, c.p.shadow);
+          drawCenteredSprite(canvas, tornadoSprites.structSilo, 0, 0, st.r * 1.58, (st.id % 2) * 45, 1, 1, c.p.tornadoSprite);
+        } else {
+          for (const ox of [-10, 10]) {
+            canvas.drawCircle(ox + 3, 5, 13, c.p.shadow);
+            canvas.drawCircle(ox, 0, 13, fillFor('#dc2626'));
+            canvas.drawCircle(ox, 0, 8, fillFor('#f8fafc'));
+            canvas.drawCircle(ox, 0, 4, fillFor('#fbbf24'));
+          }
         }
       } else if (st.kind === 'radar_tower') {
-        canvas.drawCircle(4, 5, st.r, c.p.shadow);
-        canvas.drawCircle(0, 0, st.r * 0.85, fillFor('#1e293b'));
         const sweep = (time * 2.4) % (Math.PI * 2);
+        if (tornadoSprites.structSamTwin) {
+          canvas.drawCircle(5, 7, st.r * 1.2, c.p.shadow);
+          drawCenteredSprite(canvas, tornadoSprites.structSamTwin, 0, 0, st.r * 1.58, (sweep * 180) / Math.PI, 1, 1, c.p.tornadoSprite);
+        } else {
+          canvas.drawCircle(4, 5, st.r, c.p.shadow);
+          canvas.drawCircle(0, 0, st.r * 0.85, fillFor('#1e293b'));
+        }
         const beamPaint = fillFor('#00f5d4');
         beamPaint.setAlphaf(0.18);
         canvas.drawCircle(Math.cos(sweep) * 32, Math.sin(sweep) * 32, 24, beamPaint);
         beamPaint.setAlphaf(1);
         canvas.drawLine(0, 0, Math.cos(sweep) * st.r * 0.9, Math.sin(sweep) * st.r * 0.9, strokeFor('#00f5d4', 3));
-        canvas.drawCircle(0, 0, 7, fillFor('#00e5ff'));
+        canvas.drawCircle(0, 0, 5, fillFor('#00e5ff'));
       } else if (st.kind === 'oil_rig') {
         canvas.drawRect(Skia.XYWHRect(-st.r + 5, -st.r + 7, st.r * 2, st.r * 2), c.p.shadow);
         canvas.drawRect(Skia.XYWHRect(-st.r, -st.r, st.r * 2, st.r * 2), fillFor('#1e293b'));
         canvas.drawRect(Skia.XYWHRect(-st.r + 4, -st.r + 4, st.r * 2 - 8, st.r * 2 - 8), strokeFor('#ffd23f', 2.5));
-        canvas.drawCircle(-10, -10, 8, fillFor('#475569'));
-        canvas.drawCircle(12, 10, 6 + Math.sin(time * 18) * 1.5, fillFor('#ff6b1a'));
-        canvas.drawText('RIG', -12, 4, c.p.spark, c.smallFont);
+        if (tornadoSprites.structDesertAa) {
+          drawCenteredSprite(canvas, tornadoSprites.structDesertAa, 0, 0, st.r * 0.92, (time * 22 + st.id * 60) % 360, 1, 1, c.p.tornadoSprite);
+        } else {
+          canvas.drawCircle(-10, -10, 8, fillFor('#475569'));
+          canvas.drawText('RIG', -12, 4, c.p.spark, c.smallFont);
+        }
+        canvas.drawCircle(st.r * 0.45, st.r * 0.45, 5.5 + Math.sin(time * 18) * 1.5, fillFor('#ff6b1a'));
       } else if (st.kind === 'cruiser_sam') {
         canvas.rotate(((st.angle ?? 0) * 180) / Math.PI, 0, 0);
         c.p.groundShockwaveWater.setAlphaf(0.35);
@@ -2658,9 +2710,13 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
         c.p.groundShockwaveWater.setAlphaf(0.78);
         canvas.drawOval(Skia.XYWHRect(-st.r * 1.1 + 4, -st.r * 0.45 + 6, st.r * 2.2, st.r * 0.9), c.p.shadow);
         canvas.drawOval(Skia.XYWHRect(-st.r * 1.1, -st.r * 0.45, st.r * 2.2, st.r * 0.9), fillFor('#334155'));
-        canvas.drawRect(Skia.XYWHRect(-12, -10, 22, 20), fillFor('#1e293b'));
-        canvas.drawCircle(16, 0, 6, fillFor('#ff3b3b'));
-        canvas.drawCircle(-18, 0, 5, fillFor('#ffd23f'));
+        if (tornadoSprites.structSamQuad) {
+          drawCenteredSprite(canvas, tornadoSprites.structSamQuad, 0, 0, st.r * 0.88, 0, 1, 1, c.p.tornadoSprite);
+        } else {
+          canvas.drawRect(Skia.XYWHRect(-12, -10, 22, 20), fillFor('#1e293b'));
+          canvas.drawCircle(16, 0, 6, fillFor('#ff3b3b'));
+          canvas.drawCircle(-18, 0, 5, fillFor('#ffd23f'));
+        }
       }
       canvas.restore();
 
