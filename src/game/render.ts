@@ -2210,6 +2210,7 @@ const tornadoSprites: {
   partTailWhite: LoadedSprite | null;
   partWingWhite: LoadedSprite | null;
   partShrapnel: LoadedSprite | null;
+  cannonAtlas: LoadedSprite | null;
 } = {
   funnel: null,
   whirlOcean: null,
@@ -2230,6 +2231,23 @@ const tornadoSprites: {
   partTailWhite: null,
   partWingWhite: null,
   partShrapnel: null,
+  cannonAtlas: null,
+};
+
+const CANNON_CELL_RECTS: SkRect[][] = Array.from({ length: 8 }, (_, style) =>
+  Array.from({ length: 4 }, (_, tier) => Skia.XYWHRect(tier * 256, style * 128, 256, 128)),
+);
+
+const CANNON_STYLE_ROW: Record<PlaneType | 'flak', number> = {
+  interceptor: 0,
+  fighter: 1,
+  stealth: 2,
+  striker: 3,
+  gunship: 4,
+  valkyrie: 5,
+  phantom: 6,
+  bomber: 7,
+  flak: 7,
 };
 
 function pickDamagedPartSprite(f: { part?: JetPartKind; color?: string }): LoadedSprite | null {
@@ -2292,6 +2310,7 @@ export function warmTornadoSprites(): void {
   loadSkiaSprite(require('../../assets/part_tail_white.png')).then((s) => { tornadoSprites.partTailWhite = s; });
   loadSkiaSprite(require('../../assets/part_wing_white.png')).then((s) => { tornadoSprites.partWingWhite = s; });
   loadSkiaSprite(require('../../assets/part_shrapnel.png')).then((s) => { tornadoSprites.partShrapnel = s; });
+  loadSkiaSprite(require('../../assets/cannon_atlas.png')).then((s) => { tornadoSprites.cannonAtlas = s; });
 }
 
 function drawSpriteBox(
@@ -2830,7 +2849,8 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
   const bStyles = getBulletStyles();
   const mStyles = getMissileStyles();
 
-  // Bullets: Fast supersonic ballistic tracer rounds per aircraft (zero matrix stack ops)
+  // Bullets: Photographic tracer rounds & energetic bolts per aircraft (fallback to vector tracers)
+  const cannonAtlasImg = tornadoSprites.cannonAtlas?.img ?? null;
   for (const b of w.bullets) {
     const bx = b.x + b.vx * ex;
     const by = b.y + b.vy * ex;
@@ -2838,7 +2858,24 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     const bSpeed = Math.hypot(b.vx, b.vy);
     const bDirX = bSpeed > 0 ? b.vx / bSpeed : 1;
     const bDirY = bSpeed > 0 ? b.vy / bSpeed : 0;
-    const bs = b.flak ? bStyles.flak : bStyles[ownerTypes[b.owner] ?? 'fighter'];
+    const ownerKind: PlaneType | 'flak' = b.flak ? 'flak' : (ownerTypes[b.owner] ?? 'fighter');
+    const bs = bStyles[ownerKind];
+
+    if (cannonAtlasImg) {
+      const styleRow = CANNON_STYLE_ROW[ownerKind];
+      const tier = b.flak || (b.dmg ?? 0) >= 11 ? 1 : 0;
+      const halfW = 14 + bs.radius * 2.1;
+      const halfH = 7 + bs.radius * 1.05;
+      const deg = (Math.atan2(bDirY, bDirX) * 180) / Math.PI;
+      canvas.save();
+      canvas.translate(bx - bDirX * (halfW * 0.48), by - bDirY * (halfW * 0.48));
+      canvas.rotate(deg, 0, 0);
+      canvas.scale(halfW, halfH);
+      canvas.drawImageRect(cannonAtlasImg, CANNON_CELL_RECTS[styleRow][tier], UNIT_SPRITE_DST, c.p.tornadoSprite, true);
+      canvas.restore();
+      continue;
+    }
+
     const streakLen = bs.tailLen * 1.9;
 
     // 1) Long supersonic tracer wake + mid flame body
@@ -3145,10 +3182,19 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
           canvas.save();
           canvas.translate(mx, my);
           canvas.rotate((pose.angle * 180) / Math.PI, 0, 0);
-          canvas.scale(scaleM, scaleM);
-          canvas.drawCircle(2, 0, 7, bs.outer);
-          canvas.drawPath(c.muzzleCone, bs.hot);
-          canvas.drawOval(Skia.XYWHRect(0, -1.6, 8, 3.2), bs.white);
+          if (cannonAtlasImg) {
+            const styleRow = CANNON_STYLE_ROW[p.type];
+            const mHalfW = 16 * scaleM;
+            const mHalfH = 8.5 * scaleM;
+            canvas.translate(mHalfW * 0.52, 0);
+            canvas.scale(mHalfW, mHalfH);
+            canvas.drawImageRect(cannonAtlasImg, CANNON_CELL_RECTS[styleRow][3], UNIT_SPRITE_DST, c.p.tornadoSprite, true);
+          } else {
+            canvas.scale(scaleM, scaleM);
+            canvas.drawCircle(2, 0, 7, bs.outer);
+            canvas.drawPath(c.muzzleCone, bs.hot);
+            canvas.drawOval(Skia.XYWHRect(0, -1.6, 8, 3.2), bs.white);
+          }
           canvas.restore();
         };
 
