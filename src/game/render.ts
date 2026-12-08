@@ -683,17 +683,19 @@ export class FxSystem {
     }
   }
 
-  private readonly dispOut = { x: 0, y: 0, scale: 1 };
+  private readonly dispOut = { x: 0, y: 0, scale: 1, rot: 0 };
 
-  getCloudDisplacement(wx: number, wy: number, lobeR: number): { x: number; y: number; scale: number } {
+  getCloudDisplacement(wx: number, wy: number, lobeR: number): { x: number; y: number; scale: number; rot: number } {
     if (this.wakes.length === 0) {
       this.dispOut.x = 0;
       this.dispOut.y = 0;
       this.dispOut.scale = 1;
+      this.dispOut.rot = 0;
       return this.dispOut;
     }
     let dispX = 0;
     let dispY = 0;
+    let rotDeg = 0;
     let maxSplit = 0;
     for (let i = 0; i < this.wakes.length; i++) {
       const wk = this.wakes[i];
@@ -711,24 +713,27 @@ export class FxSystem {
 
         if (wk.split) {
           if (strength > maxSplit) maxSplit = strength;
-          // Forward slipstream tug & dramatic lateral cloud split (override / boost / dash)
-          const fwdPush = strength * 14.0;
-          const latPush = strength * 62.0;
+          // Forward slipstream tug, wide lateral split & aerodynamic outward peel twist
+          const fwdPush = strength * 16.0;
+          const latPush = strength * 68.0;
           dispX += wk.dirX * fwdPush + wk.perpX * sign * latPush;
           dispY += wk.dirY * fwdPush + wk.perpY * sign * latPush;
+          rotDeg += sign * strength * 28.0;
         } else {
-          // Gentle aerodynamic cloud wobble when passing through normally (no cloud splitting)
-          const wobble = Math.sin(wk.age * 16 + wx * 0.06 + wy * 0.06) * strength * 5.0;
-          const fwdPush = strength * 11.0;
-          const latPush = strength * 5.5 + wobble;
+          // Aerodynamic cloud wobble + subtle slipstream ripple when flying through normally
+          const wobble = Math.sin(wk.age * 16 + wx * 0.06 + wy * 0.06) * strength * 7.5;
+          const fwdPush = strength * 13.0;
+          const latPush = strength * 9.0 + wobble;
           dispX += wk.dirX * fwdPush + wk.perpX * sign * latPush;
           dispY += wk.dirY * fwdPush + wk.perpY * sign * latPush;
+          rotDeg += Math.sin(wk.age * 12 + wx * 0.05) * strength * 11.0;
         }
       }
     }
-    this.dispOut.x = Math.max(-72, Math.min(72, dispX));
-    this.dispOut.y = Math.max(-72, Math.min(72, dispY));
-    this.dispOut.scale = Math.max(0.55, 1 - maxSplit * 0.42);
+    this.dispOut.x = Math.max(-78, Math.min(78, dispX));
+    this.dispOut.y = Math.max(-78, Math.min(78, dispY));
+    this.dispOut.scale = Math.max(0.54, 1 - maxSplit * 0.44);
+    this.dispOut.rot = Math.max(-35, Math.min(35, rotDeg));
     return this.dispOut;
   }
 
@@ -1665,17 +1670,17 @@ export class FxSystem {
               life: isOverride ? 2.6 : 1.05,
               split: isOverride,
             });
-            if (isOverride) {
+            if (isOverride || p.afterburnerActive) {
               for (const side of [-1, 1]) {
                 this.list.push({
                   x: p.x + perpX * side * (st.radius * 0.9),
                   y: p.y + perpY * side * (st.radius * 0.9),
-                  vx: perpX * side * (24 + Math.random() * 14) - dirX * 10,
-                  vy: perpY * side * (24 + Math.random() * 14) - dirY * 10,
+                  vx: perpX * side * (isOverride ? 36 : 20) + (Math.random() - 0.5) * 14 - dirX * 14,
+                  vy: perpY * side * (isOverride ? 36 : 20) + (Math.random() - 0.5) * 14 - dirY * 14,
                   age: 0,
-                  life: 0.28 + Math.random() * 0.14,
-                  kind: 'cloudVapor',
-                  radius: 2.0 + Math.random() * 1.2,
+                  life: isOverride ? 0.55 + Math.random() * 0.25 : 0.35 + Math.random() * 0.15,
+                  kind: isOverride ? 'cloudMist' : 'cloudVapor',
+                  radius: isOverride ? 9 + Math.random() * 6 : 3 + Math.random() * 2,
                 });
               }
             }
@@ -1764,13 +1769,15 @@ interface CloudLobe {
   r: number;
 }
 
+type CloudSpriteKind = 'cumulus' | 'wispy' | 'storm';
+
 interface CloudStamp {
   ox: number;
   oy: number;
   r: number;
   deg: number;
   mirrorY: number;
-  wispy: boolean;
+  kind: CloudSpriteKind;
   alpha: number;
 }
 
@@ -1827,39 +1834,44 @@ function getCloudMesh(cl: Cloud): CloudMesh {
     }
   }
 
-  // Photographic volumetric cloud stamps (varied cumulus + wispy formations)
+  // Multi-lobe photographic cloud cluster (8 distributed stamps so piercing splits left/right cleanly)
   const stamps: CloudStamp[] = [];
   const baseDeg = rnd() * 360;
+  const isMoody = rnd() > 0.72;
+  // Soft shaded under-layer (wispy mist or occasional brooding storm puff)
   stamps.push({
-    ox: (rnd() - 0.5) * cl.r * 0.18,
-    oy: (rnd() - 0.5) * cl.r * 0.18,
-    r: cl.r * (1.16 + rnd() * 0.18),
-    deg: baseDeg,
+    ox: (rnd() - 0.5) * cl.r * 0.16,
+    oy: cl.r * 0.12,
+    r: cl.r * (0.98 + rnd() * 0.16),
+    deg: rnd() * 360,
     mirrorY: rnd() > 0.5 ? 1 : -1,
-    wispy: false,
-    alpha: 0.94,
+    kind: isMoody ? 'storm' : 'wispy',
+    alpha: isMoody ? 0.42 : 0.72,
   });
-  for (let i = 0; i < 2; i++) {
-    const a = baseDeg * (Math.PI / 180) + i * 2.2 + (rnd() - 0.5) * 0.7;
-    const dist = cl.r * (0.34 + rnd() * 0.22);
+  // 6 perimeter puffs arranged around edge so planes cutting through peel left vs right halves apart
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + (rnd() - 0.5) * 0.45;
+    const dist = cl.r * (0.42 + rnd() * 0.24);
+    const kind: CloudSpriteKind = i % 3 === 1 ? 'wispy' : 'cumulus';
     stamps.push({
       ox: Math.cos(a) * dist,
       oy: Math.sin(a) * dist,
-      r: cl.r * (0.82 + rnd() * 0.28),
-      deg: rnd() * 360,
+      r: cl.r * (0.58 + rnd() * 0.22),
+      deg: baseDeg + i * 57 + rnd() * 30,
       mirrorY: rnd() > 0.5 ? 1 : -1,
-      wispy: i === 1 && rnd() > 0.35,
-      alpha: 0.84,
+      kind,
+      alpha: kind === 'wispy' ? 0.78 : 0.88,
     });
   }
+  // Luminous central cumulus crown
   stamps.push({
-    ox: (rnd() - 0.5) * cl.r * 0.3,
-    oy: (rnd() - 0.5) * cl.r * 0.3,
-    r: cl.r * (1.28 + rnd() * 0.2),
-    deg: rnd() * 360,
+    ox: -cl.r * 0.08 + (rnd() - 0.5) * cl.r * 0.12,
+    oy: -cl.r * 0.08 + (rnd() - 0.5) * cl.r * 0.12,
+    r: cl.r * (0.78 + rnd() * 0.14),
+    deg: baseDeg,
     mirrorY: rnd() > 0.5 ? 1 : -1,
-    wispy: true,
-    alpha: 0.74,
+    kind: 'cumulus',
+    alpha: 0.94,
   });
 
   hit = {
@@ -1872,6 +1884,12 @@ function getCloudMesh(cl: Cloud): CloudMesh {
   return hit;
 }
 
+function getCloudSpriteByKind(kind: CloudSpriteKind): LoadedSprite | null {
+  if (kind === 'wispy') return tornadoSprites.cloudWispy;
+  if (kind === 'storm') return tornadoSprites.cloudStorm ?? tornadoSprites.cloudCumulus;
+  return tornadoSprites.cloudCumulus;
+}
+
 function drawCloudGroundShadows(
   canvas: SkCanvas,
   clouds: Cloud[],
@@ -1879,27 +1897,27 @@ function drawCloudGroundShadows(
   fx: FxSystem,
   c: ReturnType<typeof getCache>,
 ) {
-  const cum = tornadoSprites.cloudCumulus;
-  const wisp = tornadoSprites.cloudWispy;
-  if (cum && wisp) {
+  if (tornadoSprites.cloudCumulus && tornadoSprites.cloudWispy) {
     for (const cl of clouds) {
       if (!visible(cl.x, cl.y, cl.r * 2.5)) continue;
       const mesh = getCloudMesh(cl);
       const sx = cl.x + mesh.shadowOffset.x;
       const sy = cl.y + mesh.shadowOffset.y;
       for (const st of mesh.stamps) {
+        const sprite = getCloudSpriteByKind(st.kind);
+        if (!sprite) continue;
         const origX = cl.x + st.ox;
         const origY = cl.y + st.oy;
-        const disp = fx.getCloudDisplacement(origX, origY, st.r * 0.7);
+        const disp = fx.getCloudDisplacement(origX, origY, st.r * 0.75);
         drawCenteredSprite(
           canvas,
-          st.wispy ? wisp : cum,
+          sprite,
           sx + st.ox + disp.x,
           sy + st.oy + disp.y,
           st.r * disp.scale,
-          st.deg,
+          st.deg + disp.rot,
           st.mirrorY,
-          st.alpha * 0.22,
+          st.alpha * 0.2,
           c.p.cloudSpriteShadow,
         );
       }
@@ -1929,23 +1947,23 @@ function drawVolumetricClouds(
   fx: FxSystem,
   c: ReturnType<typeof getCache>,
 ) {
-  const cum = tornadoSprites.cloudCumulus;
-  const wisp = tornadoSprites.cloudWispy;
-  if (cum && wisp) {
+  if (tornadoSprites.cloudCumulus && tornadoSprites.cloudWispy) {
     for (const cl of clouds) {
       if (!visible(cl.x, cl.y, cl.r * 2.5)) continue;
       const mesh = getCloudMesh(cl);
       for (const st of mesh.stamps) {
+        const sprite = getCloudSpriteByKind(st.kind);
+        if (!sprite) continue;
         const origX = cl.x + st.ox;
         const origY = cl.y + st.oy;
-        const disp = fx.getCloudDisplacement(origX, origY, st.r * 0.7);
+        const disp = fx.getCloudDisplacement(origX, origY, st.r * 0.75);
         drawCenteredSprite(
           canvas,
-          st.wispy ? wisp : cum,
+          sprite,
           origX + disp.x,
           origY + disp.y,
           st.r * disp.scale,
-          st.deg,
+          st.deg + disp.rot,
           st.mirrorY,
           st.alpha,
           c.p.tornadoSprite,
@@ -2088,7 +2106,8 @@ const tornadoSprites: {
   whirlLand: LoadedSprite | null;
   cloudCumulus: LoadedSprite | null;
   cloudWispy: LoadedSprite | null;
-} = { funnel: null, whirlOcean: null, whirlLand: null, cloudCumulus: null, cloudWispy: null };
+  cloudStorm: LoadedSprite | null;
+} = { funnel: null, whirlOcean: null, whirlLand: null, cloudCumulus: null, cloudWispy: null, cloudStorm: null };
 
 async function loadSkiaSprite(mod: number): Promise<LoadedSprite | null> {
   try {
@@ -2111,6 +2130,7 @@ export function warmTornadoSprites(): void {
   loadSkiaSprite(require('../../assets/tornado_whirl_land.png')).then((s) => { tornadoSprites.whirlLand = s; });
   loadSkiaSprite(require('../../assets/cloud_cumulus.png')).then((s) => { tornadoSprites.cloudCumulus = s; });
   loadSkiaSprite(require('../../assets/cloud_wispy.png')).then((s) => { tornadoSprites.cloudWispy = s; });
+  loadSkiaSprite(require('../../assets/cloud_storm.png')).then((s) => { tornadoSprites.cloudStorm = s; });
 }
 
 function drawCenteredSprite(
@@ -3120,8 +3140,17 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
   for (const h of mapHazards) {
     if (!visible(h.x, h.y, h.r + 140)) continue;
     if (h.kind === 'thunderstorm') {
-      drawRadialCircle(canvas, h.x, h.y, h.r * 1.08, c.p.vortexOuterCloud, 0.85);
-      drawRadialCircle(canvas, h.x + 28, h.y - 22, h.r * 0.78, c.p.hdrSmokeCloud, 0.55);
+      const stormImg = tornadoSprites.cloudStorm;
+      if (stormImg) {
+        drawCenteredSprite(canvas, stormImg, h.x, h.y, h.r * 1.12, time * 12 + h.id * 45, 1, 0.88, c.p.tornadoSprite);
+        drawCenteredSprite(canvas, stormImg, h.x + 24, h.y - 18, h.r * 0.82, -time * 18 + h.id * 90, -1, 0.72, c.p.tornadoSprite);
+        if (h.charge > 0.78) {
+          drawRadialCircle(canvas, h.x, h.y, h.innerR * 1.5, c.p.tornadoLightningGlow, (h.charge - 0.78) * 3.5);
+        }
+      } else {
+        drawRadialCircle(canvas, h.x, h.y, h.r * 1.08, c.p.vortexOuterCloud, 0.85);
+        drawRadialCircle(canvas, h.x + 28, h.y - 22, h.r * 0.78, c.p.hdrSmokeCloud, 0.55);
+      }
       // Tailwind streaks across storm zone
       const wNorm = Math.hypot(h.vx, h.vy) || 1;
       const wx = h.vx / wNorm;
@@ -3166,14 +3195,22 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       canvas.drawCircle(f.x, f.y, rad, c.p.cloudVapor);
     } else if (f.kind === 'cloudTrail') {
       const alpha = Math.max(0, (1 - t * t) * 0.65);
-      c.p.cloudBody.setAlphaf(alpha);
       const rad = (f.radius ?? 9) * (1 + t * 2.1);
-      canvas.drawCircle(f.x, f.y, rad, c.p.cloudBody);
+      if (tornadoSprites.cloudWispy) {
+        drawCenteredSprite(canvas, tornadoSprites.cloudWispy, f.x, f.y, rad * 1.6, f.x * 0.7 + t * 45, 1, alpha * 0.82, c.p.tornadoSprite);
+      } else {
+        c.p.cloudBody.setAlphaf(alpha);
+        canvas.drawCircle(f.x, f.y, rad, c.p.cloudBody);
+      }
     } else if (f.kind === 'cloudMist') {
-      const alpha = Math.max(0, (1 - t) * 0.7);
-      c.p.cloudMist.setAlphaf(alpha);
+      const alpha = Math.max(0, (1 - t) * 0.72);
       const rad = (f.radius ?? 12) * (1 + t * 2.3);
-      canvas.drawCircle(f.x, f.y, rad, c.p.cloudMist);
+      if (tornadoSprites.cloudWispy) {
+        drawCenteredSprite(canvas, tornadoSprites.cloudWispy, f.x, f.y, rad * 1.85, f.y * 0.9 - t * 65, -1, alpha * 0.85, c.p.tornadoSprite);
+      } else {
+        c.p.cloudMist.setAlphaf(alpha);
+        canvas.drawCircle(f.x, f.y, rad, c.p.cloudMist);
+      }
     } else if (f.kind === 'engineTrail') {
       const alpha = Math.max(0, (1 - t * t) * 0.35);
       c.p.trail.setAlphaf(alpha);
