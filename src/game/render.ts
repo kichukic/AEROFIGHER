@@ -2879,15 +2879,25 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       c.p.spark.setAlphaf(0.95);
       canvas.drawText(crownTxt, pose.x - tw / 2, crownY, c.p.spark, c.smallFont);
     }
+    if (p.nemesis && p.id !== s.myId) {
+      const nemY = pose.y - st.radius - (aceId && p.id === aceId ? 40 : 30);
+      const nemTxt = 'NEMESIS';
+      const ntw = c.smallFont.measureText(nemTxt).width;
+      const nemP = fillFor('#fb7185');
+      canvas.drawText(nemTxt, pose.x - ntw / 2 + 1, nemY + 1, c.p.textShadow, c.smallFont);
+      canvas.drawText(nemTxt, pose.x - ntw / 2, nemY, nemP, c.smallFont);
+    }
     if (p.id !== s.myId) {
       const tw = c.smallFont.measureText(p.name).width;
+      const nameP = p.nemesis ? fillFor('#fecdd3') : c.p.text;
       canvas.drawText(p.name, pose.x - tw / 2 + 1, pose.y - st.radius - 19, c.p.textShadow, c.smallFont);
-      canvas.drawText(p.name, pose.x - tw / 2, pose.y - st.radius - 20, c.p.text, c.smallFont);
+      canvas.drawText(p.name, pose.x - tw / 2, pose.y - st.radius - 20, nameP, c.smallFont);
 
       const myTeam = w.planes.find((q) => q.id === s.myId)?.team;
       const isEnemy = !isTeamMode(w.config.mode) || myTeam === undefined || p.team !== myTeam;
       if (isEnemy) {
-        const markY = pose.y - st.radius - (aceId && p.id === aceId ? 44 : 34);
+        const extraY = (aceId && p.id === aceId ? 10 : 0) + (p.nemesis ? 12 : 0);
+        const markY = pose.y - st.radius - (34 + extraY);
         canvas.save();
         canvas.translate(pose.x, markY);
         canvas.drawPath(c.enemyMark, c.p.textShadow);

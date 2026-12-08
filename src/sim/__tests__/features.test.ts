@@ -1,6 +1,7 @@
 /// <reference types="jest" />
 import { configFor, createClouds, createWorld, cycloneWindAt, findAutoFireTarget, findLockTarget, getMapHazards, getRunway, REARM_DAMAGE_MULT, REARM_MISSILES, speedMult, step, DT, FLAG_RETURN_TIME } from '../world';
 import { botInput } from '../bots';
+import { createDefaultPilotProfile, PilotRecorder, sanitizePilotProfile } from '../pilotMemory';
 import { IDLE_INPUT, Input, PlayerSlot, World } from '../types';
 import { PLANES, SPECIALS } from '../planes';
 import { MAP_IDS, MAPS } from '../maps';
@@ -703,5 +704,66 @@ describe('weapon upgrades', () => {
     step(w, {});
     expect(w.ended).toBe(true);
     expect(w.winnerTeam).toBe(1);
+  });
+});
+
+describe('adaptive nemesis AI clones', () => {
+  test('only 1 or 2 bots become Nemesis clones instead of all bots', () => {
+    const slots3: PlayerSlot[] = [
+      { id: 'me', name: 'Me', team: 0, type: 'fighter', isBot: false },
+      { id: 'b0', name: 'Bot0', team: 1, type: 'fighter', isBot: true },
+      { id: 'b1', name: 'Bot1', team: 1, type: 'interceptor', isBot: true },
+      { id: 'b2', name: 'Bot2', team: 1, type: 'bomber', isBot: true },
+    ];
+    const w3 = createWorld(configFor('tdm', 'farmland'), slots3);
+    expect(w3.planes.filter((p) => p.nemesis).length).toBe(1);
+
+    const slots5: PlayerSlot[] = [
+      ...slots3,
+      { id: 'b3', name: 'Bot3', team: 1, type: 'stealth', isBot: true },
+      { id: 'b4', name: 'Bot4', team: 1, type: 'striker', isBot: true },
+    ];
+    const w5 = createWorld(configFor('tdm', 'farmland'), slots5);
+    expect(w5.planes.filter((p) => p.nemesis).length).toBe(2);
+    expect(w5.planes.find((p) => p.id === 'me')?.nemesis).toBeUndefined();
+  });
+
+  test('PilotRecorder learns player moves and powers Nemesis bot behavior', () => {
+    const w = createWorld(configFor('ffa', 'farmland'), [
+      { id: 'me', name: 'Me', team: 0, type: 'fighter', isBot: false },
+      { id: 'b0', name: 'Bot0', team: 1, type: 'fighter', isBot: true },
+      { id: 'b1', name: 'Bot1', team: 1, type: 'fighter', isBot: true },
+    ]);
+    const me = w.planes[0];
+    const enemy = w.planes[1];
+    expect(enemy.nemesis).toBe(true);
+    me.x = 1200; me.y = 1000; me.angle = 0;
+    enemy.x = 1360; enemy.y = 1000; enemy.angle = Math.PI;
+
+    const initial = createDefaultPilotProfile();
+    const rec = new PilotRecorder(initial);
+    // Simulate human repeatedly breaking left (-1.2 rad), dropping throttle tight, and firing with afterburner
+    for (let i = 0; i < 40; i++) {
+      w.tick += 3;
+      w.time += 0.1;
+      rec.recordTick(w, me, go({ aim: -1.2, throttle: 0.35, fire: true, afterburner: true }));
+    }
+    expect(rec.sampleCount()).toBeGreaterThanOrEqual(30);
+    const trained = rec.finalize();
+    expect(trained.matchesLearned).toBe(1);
+    expect(trained.breakBias).toBeLessThan(initial.breakBias);
+    expect(trained.dogfightThrottle).toBeLessThan(initial.dogfightThrottle);
+    expect(sanitizePilotProfile(trained).weights.length).toBe(initial.weights.length);
+
+    // Verify Nemesis bot applies learned left-break preference and aggressive evasion/gun lead
+    const closeInp = botInput(w, enemy, trained);
+    expect(closeInp.aim).toBeLessThan(enemy.angle); // breaks negative (using trained negative breakBias)
+
+    enemy.x = 1520; enemy.y = 1000; enemy.angle = Math.PI;
+    me.x = 1000; me.y = 1000; me.angle = 0;
+    w.missiles.push({ id: 901, owner: 'me', team: 0, x: 1420, y: 1000, angle: 0, speed: 480, target: enemy.id, life: 2 });
+    const fightInp = botInput(w, enemy, trained);
+    expect(fightInp.roll).toBe(true);
+    expect(fightInp.afterburner).toBe(true);
   });
 });

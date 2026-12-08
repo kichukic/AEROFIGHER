@@ -213,6 +213,7 @@ function newPlane(w: World, s: PlayerSlot): Plane {
     kills: 0, deaths: 0, caps: 0, streak: 0, lastKillTime: 0, multiKills: 0, weaponLevel: 1, flares: (s.type === 'fighter' || s.type === 'stealth') ? 2 : 0,
     afterburner: 100, afterburnerActive: false, rollUntil: 0, rollCd: 0, rollDir: 1,
     rearmProgress: 0, landing: false,
+    ...(s.nemesis ? { nemesis: true } : {}),
   };
 }
 
@@ -305,11 +306,30 @@ export function createWorld(config: MatchConfig, slots: PlayerSlot[], seed = 123
     w.planes.push(p);
     spawnPlane(w, p);
   }
+  assignNemesisBots(w);
   if (config.mode === 'escort') {
     const vip = w.planes.find((pp) => pp.team === 0) ?? w.planes[0];
     if (vip) { vip.vip = true; vip.hp *= 3; w.vipId = vip.id; }
   }
   return w;
+}
+
+function assignNemesisBots(w: World): void {
+  if (w.planes.some((p) => p.nemesis)) return;
+  const allBots = w.planes.filter((p) => p.isBot);
+  if (!allBots.length) return;
+  const firstHuman = w.planes.find((p) => !p.isBot);
+  const hostileBots =
+    isTeamMode(w.config.mode) && firstHuman
+      ? allBots.filter((b) => b.team !== firstHuman.team)
+      : allBots;
+  const pool = hostileBots.length > 0 ? hostileBots : allBots;
+  // Promote 1 Nemesis clone for 1-3 bots, 2 Nemesis clones for 4+ bots (never all bots when >1)
+  const count = pool.length >= 4 ? 2 : 1;
+  pool[0].nemesis = true;
+  if (count === 2) {
+    pool[Math.floor(pool.length / 2)].nemesis = true;
+  }
 }
 
 export function addPlane(w: World, s: PlayerSlot): void {

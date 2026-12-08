@@ -1,4 +1,5 @@
 import { botInput } from '../sim/bots';
+import { createDefaultPilotProfile, PilotProfile, PilotRecorder } from '../sim/pilotMemory';
 import { collideObstacles, createWorld, DT, movePlane, removePlane, speedMult, step } from '../sim/world';
 import { GameEvent, IDLE_INPUT, Input, MatchConfig, Plane, PlayerSlot, World } from '../sim/types';
 import { applySnapshot, encodeInput, Snapshot } from '../net/protocol';
@@ -38,6 +39,9 @@ export class LocalSession implements GameSession {
   private acc = 0;
   private pending: GameEvent[] = [];
   private sinceSnap: GameEvent[] = [];
+  private pilotProfile: PilotProfile;
+  private recorder: PilotRecorder;
+  private learnedFlushed = false;
 
   constructor(
     readonly myId: string,
@@ -45,10 +49,22 @@ export class LocalSession implements GameSession {
     slots: PlayerSlot[],
     seed: number,
     private host: HostServer | null = null,
+    pilotProfile?: PilotProfile,
+    private onPilotLearned?: (next: PilotProfile) => void,
   ) {
     this.kind = host ? 'host' : 'solo';
+    this.pilotProfile = pilotProfile ?? createDefaultPilotProfile();
+    this.recorder = new PilotRecorder(this.pilotProfile);
     this.world = createWorld(config, slots, seed);
     if (host) host.onPlayerLeftInMatch = (id) => removePlane(this.world, id);
+  }
+
+  private flushLearning() {
+    if (this.learnedFlushed) return;
+    this.learnedFlushed = true;
+    if (this.recorder.sampleCount() >= 8) {
+      this.onPilotLearned?.(this.recorder.finalize());
+    }
   }
 
   setInput(i: Input) {
@@ -67,8 +83,11 @@ export class LocalSession implements GameSession {
       if (w.ended) break;
       const inputs: Record<string, Input> = this.host ? this.host.remoteInputs() : {};
       inputs[this.myId] = this.input;
-      for (const p of w.planes) if (p.isBot) inputs[p.id] = botInput(w, p);
+      const myPlane = w.planes.find((p) => p.id === this.myId);
+      this.recorder.recordTick(w, myPlane, this.input);
+      for (const p of w.planes) if (p.isBot) inputs[p.id] = botInput(w, p, this.pilotProfile);
       step(w, inputs);
+      if (w.ended) this.flushLearning();
       this.pending.push(...w.events);
       this.sinceSnap.push(...w.events);
       w.events = [];
@@ -100,6 +119,7 @@ export class LocalSession implements GameSession {
   }
 
   dispose() {
+    this.flushLearning();
     if (this.host) this.host.onPlayerLeftInMatch = null;
   }
 }

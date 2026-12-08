@@ -6,6 +6,7 @@ import { ClientConnection } from '../net/client';
 import { LobbyState } from '../net/protocol';
 import { GameSession, LocalSession, RemoteSession } from '../game/session';
 import { configFor, standings } from '../sim/world';
+import { createDefaultPilotProfile, PilotProfile, sanitizePilotProfile } from '../sim/pilotMemory';
 import { PLANE_TYPES } from '../sim/planes';
 import { BotDifficulty, GameMode, MapId, MatchConfig, Plane, PlaneType, PlayerSlot } from '../sim/types';
 import { DEFAULT_PROGRESSION, loadProgression, Progression } from './progression';
@@ -30,6 +31,7 @@ export const MAX_CONTROL_SIZE = 1.8;
 export const MIN_CONTROL_OPACITY = 0.25;
 const DEFAULT_CONTROL_PREFS: ControlPrefs = { sizes: { portrait: {}, landscape: {} }, opacity: 1, stickMode: 'floating' };
 const SETTINGS_KEY = 'aerofighter-settings-v1';
+const PILOT_DNA_KEY = 'aerofighter-pilot-dna-v1';
 
 export type Screen = 'home' | 'solo' | 'hostLobby' | 'join' | 'clientLobby' | 'game' | 'results';
 
@@ -60,6 +62,7 @@ interface AppState {
   controlsLayout: { portrait: ControlsLayout; landscape: ControlsLayout };
   controlPrefs: ControlPrefs;
   progression: Progression;
+  pilotProfile: PilotProfile;
 }
 
 export const useApp = create<AppState>(() => ({
@@ -79,6 +82,7 @@ export const useApp = create<AppState>(() => ({
   controlsLayout: { portrait: {}, landscape: {} },
   controlPrefs: DEFAULT_CONTROL_PREFS,
   progression: DEFAULT_PROGRESSION,
+  pilotProfile: createDefaultPilotProfile(),
 }));
 
 const set = useApp.setState;
@@ -112,10 +116,15 @@ function saveSettings() {
 export async function loadSettings() {
   refreshProgression().catch(() => {});
   try {
-    const raw = await AsyncStorage.getItem(SETTINGS_KEY);
-    if (!raw) return;
+    const [raw, rawDna] = await Promise.all([AsyncStorage.getItem(SETTINGS_KEY), AsyncStorage.getItem(PILOT_DNA_KEY)]);
+    const dnaPatch = rawDna ? { pilotProfile: sanitizePilotProfile(JSON.parse(rawDna)) } : {};
+    if (!raw) {
+      if (rawDna) set(dnaPatch);
+      return;
+    }
     const parsed = JSON.parse(raw) as { sound?: unknown; vibration?: unknown; orientation?: unknown; botDifficulty?: unknown };
     set({
+      ...dnaPatch,
       ...(typeof parsed.sound === 'boolean' ? { sound: parsed.sound } : {}),
       ...(typeof parsed.vibration === 'boolean' ? { vibration: parsed.vibration } : {}),
       ...(parsed.orientation === 'portrait' || parsed.orientation === 'landscape' ? { orientation: parsed.orientation } : {}),
@@ -126,6 +135,11 @@ export async function loadSettings() {
   } catch {
     // ignore corrupt storage
   }
+}
+
+function saveLearnedPilot(next: PilotProfile) {
+  set({ pilotProfile: next });
+  AsyncStorage.setItem(PILOT_DNA_KEY, JSON.stringify(next)).catch(() => {});
 }
 
 export const toggleSound = () => {
@@ -256,7 +270,7 @@ let lastSolo: SoloOptions | null = null;
 
 export function startSolo(opts: SoloOptions) {
   lastSolo = opts;
-  const { playerName, planeType, botDifficulty } = get();
+  const { playerName, planeType, botDifficulty, pilotProfile } = get();
   const config: MatchConfig = configFor(opts.mode, opts.map, {
     timeLimit: opts.timeLimit,
     killLimit: opts.killLimit,
@@ -271,7 +285,11 @@ export function startSolo(opts: SoloOptions) {
     const t1 = slots.filter((s) => s.team === 1).length;
     slots.push({ id: 'bot' + i, name: 'Bot ' + names[i % names.length], team: t0 <= t1 ? 0 : 1, type: types[i % types.length], isBot: true });
   }
-  set({ session: new LocalSession('me', config, slots, newSeed()), screen: 'game', results: null });
+  set({
+    session: new LocalSession('me', config, slots, newSeed(), null, pilotProfile, saveLearnedPilot),
+    screen: 'game',
+    results: null,
+  });
 }
 
 // ---------- Host ----------
@@ -294,11 +312,15 @@ export async function hostGame() {
 }
 
 export function hostStartMatch() {
-  const { host } = get();
+  const { host, pilotProfile } = get();
   if (!host) return;
   const seed = newSeed();
   const slots = host.startMatch(seed);
-  set({ session: new LocalSession('host', host.lobby.config, slots, seed, host), screen: 'game', results: null });
+  set({
+    session: new LocalSession('host', host.lobby.config, slots, seed, host, pilotProfile, saveLearnedPilot),
+    screen: 'game',
+    results: null,
+  });
 }
 
 // ---------- Client ----------

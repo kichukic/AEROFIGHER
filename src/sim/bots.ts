@@ -1,7 +1,8 @@
 import { PLANES, SPECIALS } from './planes';
-import { angleDiff, dist2 } from './math';
+import { angleDiff, clamp, dist2 } from './math';
 import { BotDifficulty, Cloud, Input, isTeamMode, Plane, World } from './types';
 import { findLockTarget, flagAtHome } from './world';
+import { createDefaultPilotProfile, extractCombatFeatures, PilotProfile, predictPilotMlp } from './pilotMemory';
 
 const NONE: Input = { aim: null, throttle: 0.5, fire: false, missile: false, special: false };
 
@@ -85,7 +86,73 @@ function nearestEnemy(w: World, me: Plane): { target: Plane | null; d2: number }
   return { target, d2: td };
 }
 
-function dogfight(w: World, me: Plane, target: Plane, d2: number): Input {
+const DEFAULT_PROFILE = createDefaultPilotProfile();
+
+function nemesisDogfight(w: World, me: Plane, target: Plane, d2: number, profile: PilotProfile): Input {
+  const stats = PLANES[me.type];
+  const dist = Math.sqrt(d2);
+
+  // Sharp predatory break pass at close range using player's learned break-direction preference
+  if (dist < 165) {
+    const dir = profile.breakBias >= 0 ? 1 : -1;
+    return {
+      ...NONE,
+      aim: me.angle + dir * 1.15,
+      throttle: 0.92,
+      afterburner: (me.afterburner ?? 100) > 20,
+      fire: false,
+      missile: false,
+    };
+  }
+
+  // Two-pass predictive lead calculation (tighter than Legend, surgical gun aim)
+  const tvx = target.vx ?? Math.cos(target.angle) * target.speed;
+  const tvy = target.vy ?? Math.sin(target.angle) * target.speed;
+  let tFlight = dist / stats.bulletSpeed;
+  let lx = target.x + tvx * tFlight;
+  let ly = target.y + tvy * tFlight;
+  tFlight = Math.hypot(lx - me.x, ly - me.y) / stats.bulletSpeed;
+  lx = target.x + tvx * tFlight;
+  ly = target.y + tvy * tFlight;
+
+  const pred = predictPilotMlp(profile, extractCombatFeatures(w, me, target));
+  const learnBlend = Math.min(0.32, profile.samplesRecorded / 600);
+  const directAim = Math.atan2(ly - me.y, lx - me.x);
+  const rawOff = Math.abs(angleDiff(me.angle, directAim));
+  // Blend learned turning approach outside firing cone, lock dead-center once inside firing arc
+  const styleOffset = rawOff > 0.24 ? pred.turnOffsetNorm * 0.42 * learnBlend : 0;
+  const wobble = Math.sin(w.time * 3.1 + trait(me) * 8) * 0.008;
+  const aim = directAim + styleOffset + wobble;
+  const off = Math.abs(angleDiff(me.angle, aim));
+
+  // Near-continuous lethal bursts with micro heat-management pauses
+  const inBurst = (w.time * 1.4 + trait(me) * 3) % 1.45 < 1.32;
+  const fire = dist < 780 && off < 0.22 && inBurst;
+
+  // Smart ambush missiles: respect target active flares, strike fast using learned range habit
+  const maxMslDist = 960 * clamp(profile.missileRangeBias, 0.72, 1.05);
+  const missile =
+    me.missiles > 0 &&
+    dist < maxMslDist &&
+    off < 0.34 &&
+    w.time >= target.flareUntil &&
+    findLockTarget(w, me) === target.id &&
+    (w.tick + me.id.length * 7) % 34 === 0;
+
+  // Energy fighter throttle: bleed speed to cut inside turns, slam afterburner when nose aligns
+  const cutThrottle = clamp(0.32 + profile.dogfightThrottle * 0.22, 0.28, 0.56);
+  const learnedThrottle = cutThrottle * (1 - learnBlend) + pred.throttle * learnBlend;
+  const throttle = off > 0.45 && dist < 380 ? learnedThrottle : dist > 620 ? 1 : 0.85;
+  const abUrge = profile.afterburnFreq * (1 - learnBlend) + pred.afterburn * learnBlend;
+  const afterburner =
+    (me.afterburner ?? 100) > 15 &&
+    ((dist > 440 && off < 0.38) || (off < 0.22 && dist > 260 && abUrge > 0.28));
+
+  return { ...NONE, aim, throttle, fire, missile, afterburner };
+}
+
+function dogfight(w: World, me: Plane, target: Plane, d2: number, profile: PilotProfile): Input {
+  if (me.nemesis) return nemesisDogfight(w, me, target, d2, profile);
   const stats = PLANES[me.type];
   const dist = Math.sqrt(d2);
   const diff = w.config.botDifficulty ?? 'medium';
@@ -160,22 +227,25 @@ function wantSpecial(w: World, me: Plane, target: Plane | null, d2: number, chas
  * Simple stateless AI: dogfights the nearest enemy, plays the objective in CTF,
  * grabs repairs when hurt, uses its special ability and avoids rocks and the zone edge.
  */
-export function botInput(w: World, me: Plane): Input {
+export function botInput(w: World, me: Plane, pilotProfile: PilotProfile = DEFAULT_PROFILE): Input {
   if (!me.alive) return NONE;
   const stats = PLANES[me.type];
   const { arenaW, arenaH, mode } = w.config;
   const { target, d2 } = nearestEnemy(w, me);
   let out: Input | null = null;
   let objective = false;
+  const isNemesis = Boolean(me.nemesis);
 
   // Stay inside the arena.
   const edge = 220;
   if (me.x < edge || me.y < edge || me.x > arenaW - edge || me.y > arenaH - edge) {
-    out = { ...NONE, aim: Math.atan2(arenaH / 2 - me.y, arenaW / 2 - me.x), throttle: 0.8 };
+    out = { ...NONE, aim: Math.atan2(arenaH / 2 - me.y, arenaW / 2 - me.x), throttle: 0.85 };
   }
 
-  // Dive into a cloud if targeted by a missile and no flare is available.
-  if (!out && w.missiles.some((m) => m.target === me.id) && (SPECIALS[me.type].kind !== 'flare' || me.specialCd > 0)) {
+  // Dive into a cloud if targeted by a missile and no flare is available (weighted by Nemesis stealth style).
+  const targetedByMissile = w.missiles.some((m) => m.target === me.id);
+  const hurtCloudHide = isNemesis && me.hp < stats.hp * (0.28 + pilotProfile.cloudStealthBias * 0.25) && targetedByMissile;
+  if (!out && ((targetedByMissile && (SPECIALS[me.type].kind !== 'flare' || me.specialCd > 0)) || hurtCloudHide)) {
     let bestC: Cloud | null = null;
     let bestD = 850 * 850;
     for (const c of w.clouds) {
@@ -200,7 +270,7 @@ export function botInput(w: World, me: Plane): Input {
       // Our flag is stolen: hunt the carrier.
       const thief = w.planes.find((p) => p.id === own.carrier);
       if (thief) {
-        out = dogfight(w, me, thief, dist2(me.x, me.y, thief.x, thief.y));
+        out = dogfight(w, me, thief, dist2(me.x, me.y, thief.x, thief.y), pilotProfile);
         objective = true;
       }
     } else if (own.droppedAt !== null && trait(me) < 0.6) {
@@ -218,12 +288,14 @@ export function botInput(w: World, me: Plane): Input {
     }
   }
 
-  // Go for a repair/shield if hurt and one is near.
-  if (!out && me.hp < stats.hp * 0.4) {
+  // Go for pickups: normal bots grab repair/shield <40% HP; Nemesis hunts powerups/repairs proactively.
+  const wantHeal = me.hp < stats.hp * (isNemesis ? 0.65 : 0.4);
+  if (!out && (wantHeal || (isNemesis && d2 > 500 * 500))) {
     let best: { x: number; y: number } | null = null;
-    let bestD = 700 * 700;
+    let bestD = (isNemesis ? 680 : 700) ** 2;
     for (const pk of w.pickups) {
-      if (pk.kind !== 'repair' && pk.kind !== 'shield') continue;
+      if (!isNemesis && pk.kind !== 'repair' && pk.kind !== 'shield') continue;
+      if (isNemesis && !wantHeal && pk.kind !== 'weapon' && pk.kind !== 'shield' && pk.kind !== 'boost') continue;
       const d = dist2(me.x, me.y, pk.x, pk.y);
       if (d < bestD) {
         bestD = d;
@@ -234,7 +306,7 @@ export function botInput(w: World, me: Plane): Input {
   }
 
   if (!out) {
-    out = target ? dogfight(w, me, target, d2) : { ...NONE, aim: me.angle + 0.6, throttle: 0.5 };
+    out = target ? dogfight(w, me, target, d2, pilotProfile) : { ...NONE, aim: me.angle + 0.6, throttle: 0.5 };
   }
 
   // Steer around rocks.
@@ -242,10 +314,11 @@ export function botInput(w: World, me: Plane): Input {
   if (avoid !== null) out = { ...out, aim: avoid, throttle: Math.min(out.throttle, 0.6) };
 
   out.special = wantSpecial(w, me, target, d2, objective && SPECIALS[me.type].kind === 'dash');
-  // Veteran & Legend bots trigger evasive barrel rolls on close missile threats
+  // Veteran, Legend & Nemesis bots trigger evasive barrel rolls on close missile threats
   const skill = BOT_SKILL[w.config.botDifficulty ?? 'medium'];
-  if (skill.evadeRoll && (me.rollCd ?? 0) <= 0) {
-    const closeThreat = w.missiles.some((m) => m.target === me.id && dist2(m.x, m.y, me.x, me.y) < 220 * 220);
+  if ((isNemesis || skill.evadeRoll) && (me.rollCd ?? 0) <= 0) {
+    const evadeR = isNemesis ? Math.max(210, pilotProfile.evadeThreshold) : 220;
+    const closeThreat = w.missiles.some((m) => m.target === me.id && dist2(m.x, m.y, me.x, me.y) < evadeR * evadeR);
     if (closeThreat) out.roll = true;
   }
   return out;

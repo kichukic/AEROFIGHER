@@ -86,6 +86,8 @@ export interface Plane {
   /** Landing track rearm progress (seconds) and whether actively landing. */
   rearmProgress?: number;
   landing?: boolean;
+  /** Adaptive AI clone / Nemesis flag (1-2 elite bots per match that learn the player's style). */
+  nemesis?: boolean;
 }
 
 export interface RunwayDef {
@@ -261,6 +263,7 @@ export interface PlayerSlot {
   team: number;
   type: PlaneType;
   isBot: boolean;
+  nemesis?: boolean;
 }
 
 export const isTeamMode = (m: GameMode) => m === 'tdm' || m === 'ctf' || m === 'escort';
