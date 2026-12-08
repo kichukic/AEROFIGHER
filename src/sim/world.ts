@@ -161,15 +161,15 @@ export function getMapHazards(config: MatchConfig, time: number): MapHazard[] {
       { id: 1, kind: 'thunderstorm', x: x1, y: y1, r: 195, innerR: 62, vx: -Math.sin(t1) * 70, vy: Math.cos(t1 * 1.3) * 48, charge: c1, striking: c1 > 0.93 },
       { id: 2, kind: 'thunderstorm', x: x2, y: y2, r: 195, innerR: 62, vx: Math.cos(t2) * 58, vy: -Math.sin(t2 * 1.2) * 44, charge: c2, striking: c2 > 0.93 },
       // Roaming Farmland Dusty Super-Tornado sweeping the central valleys (clear of runways)
-      { id: 3, kind: 'cyclone', x: W * 0.5 + Math.cos(tc) * 480, y: H * 0.5 + Math.sin(tc * 1.55) * 240, r: 265, innerR: 64, vx: 1, vy: 0, charge: (time * 0.35) % 1, striking: false },
+      { id: 3, kind: 'cyclone', x: W * 0.5 + Math.cos(tc) * 480, y: H * 0.5 + Math.sin(tc * 1.55) * 240, r: 175, innerR: 42, vx: 1, vy: 0, charge: (time * 0.35) % 1, striking: false },
     ];
   }
-  // Larger, bolder Ocean Supercell Waterspout Tornadoes sweeping sea lanes
+  // Compact Ocean Supercell Waterspout Tornadoes sweeping sea lanes
   const c1 = time * 0.095;
   const c2 = time * 0.085 + 3.1;
   return [
-    { id: 1, kind: 'cyclone', x: W * 0.34 + Math.cos(c1) * 320, y: H * 0.32 + Math.sin(c1) * 210, r: 280, innerR: 68, vx: 1, vy: 0, charge: (time * 0.4) % 1, striking: false },
-    { id: 2, kind: 'cyclone', x: W * 0.66 + Math.sin(c2) * 320, y: H * 0.68 + Math.cos(c2) * 210, r: 280, innerR: 68, vx: -1, vy: 0, charge: ((time + 1.2) * 0.4) % 1, striking: false },
+    { id: 1, kind: 'cyclone', x: W * 0.34 + Math.cos(c1) * 320, y: H * 0.32 + Math.sin(c1) * 210, r: 185, innerR: 44, vx: 1, vy: 0, charge: (time * 0.4) % 1, striking: false },
+    { id: 2, kind: 'cyclone', x: W * 0.66 + Math.sin(c2) * 320, y: H * 0.68 + Math.cos(c2) * 210, r: 185, innerR: 44, vx: -1, vy: 0, charge: ((time + 1.2) * 0.4) % 1, striking: false },
   ];
 }
 

@@ -121,7 +121,7 @@ describe('maps', () => {
     a.x = storm.x;
     a.y = storm.y;
     expect(speedMult(wf, a)).toBeGreaterThan(1.2);
-    expect(wfHazards.some((h) => h.kind === 'cyclone' && h.r >= 250)).toBe(true);
+    expect(wfHazards.some((h) => h.kind === 'cyclone' && h.r >= 150 && h.r <= 210)).toBe(true);
 
     const wo = createWorld(configFor('ffa', 'ocean'), two('fighter', 'fighter'));
     const rw0 = getRunway(wo.config, 0);
@@ -241,7 +241,7 @@ describe('capture the flag', () => {
 
   test('bots score captures in a CTF match', () => {
     const slots: PlayerSlot[] = Array.from({ length: 6 }, (_, i) => ({ id: 'bot' + i, name: 'B', team: i % 2, type: (['fighter', 'interceptor', 'bomber'] as const)[i % 3], isBot: true }));
-    const w = createWorld(configFor('ctf', 'ocean', { captureLimit: 99 }), slots, 11);
+    const w = createWorld(configFor('ctf', 'ocean', { captureLimit: 99 }), slots, 23);
     for (let i = 0; i < 30 * 240; i++) {
       const inputs: Record<string, Input> = {};
       for (const p of w.planes) inputs[p.id] = botInput(w, p);

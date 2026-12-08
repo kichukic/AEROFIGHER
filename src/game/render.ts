@@ -1769,7 +1769,7 @@ interface CloudLobe {
   r: number;
 }
 
-type CloudSpriteKind = 'cumulus' | 'wispy' | 'storm';
+type CloudSpriteKind = 'cumulus' | 'wispy';
 
 interface CloudStamp {
   ox: number;
@@ -1834,21 +1834,20 @@ function getCloudMesh(cl: Cloud): CloudMesh {
     }
   }
 
-  // Multi-lobe photographic cloud cluster (8 distributed stamps so piercing splits left/right cleanly)
+  // Bright sunlit white cumulus + wispy cloud cluster (zero dark storm clouds)
   const stamps: CloudStamp[] = [];
   const baseDeg = rnd() * 360;
-  const isMoody = rnd() > 0.72;
-  // Soft shaded under-layer (wispy mist or occasional brooding storm puff)
+  // Soft sunlit wispy base veil
   stamps.push({
     ox: (rnd() - 0.5) * cl.r * 0.16,
-    oy: cl.r * 0.12,
-    r: cl.r * (0.98 + rnd() * 0.16),
+    oy: cl.r * 0.1,
+    r: cl.r * (0.95 + rnd() * 0.15),
     deg: rnd() * 360,
     mirrorY: rnd() > 0.5 ? 1 : -1,
-    kind: isMoody ? 'storm' : 'wispy',
-    alpha: isMoody ? 0.42 : 0.72,
+    kind: 'wispy',
+    alpha: 0.72,
   });
-  // 6 perimeter puffs arranged around edge so planes cutting through peel left vs right halves apart
+  // 6 white perimeter puffs arranged around edge so planes cutting through peel left vs right halves apart
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + (rnd() - 0.5) * 0.45;
     const dist = cl.r * (0.42 + rnd() * 0.24);
@@ -1860,18 +1859,18 @@ function getCloudMesh(cl: Cloud): CloudMesh {
       deg: baseDeg + i * 57 + rnd() * 30,
       mirrorY: rnd() > 0.5 ? 1 : -1,
       kind,
-      alpha: kind === 'wispy' ? 0.78 : 0.88,
+      alpha: kind === 'wispy' ? 0.76 : 0.9,
     });
   }
-  // Luminous central cumulus crown
+  // Luminous central white cumulus crown
   stamps.push({
     ox: -cl.r * 0.08 + (rnd() - 0.5) * cl.r * 0.12,
     oy: -cl.r * 0.08 + (rnd() - 0.5) * cl.r * 0.12,
-    r: cl.r * (0.78 + rnd() * 0.14),
+    r: cl.r * (0.82 + rnd() * 0.14),
     deg: baseDeg,
     mirrorY: rnd() > 0.5 ? 1 : -1,
     kind: 'cumulus',
-    alpha: 0.94,
+    alpha: 0.96,
   });
 
   hit = {
@@ -1886,7 +1885,6 @@ function getCloudMesh(cl: Cloud): CloudMesh {
 
 function getCloudSpriteByKind(kind: CloudSpriteKind): LoadedSprite | null {
   if (kind === 'wispy') return tornadoSprites.cloudWispy;
-  if (kind === 'storm') return tornadoSprites.cloudStorm ?? tornadoSprites.cloudCumulus;
   return tornadoSprites.cloudCumulus;
 }
 
@@ -2106,8 +2104,7 @@ const tornadoSprites: {
   whirlLand: LoadedSprite | null;
   cloudCumulus: LoadedSprite | null;
   cloudWispy: LoadedSprite | null;
-  cloudStorm: LoadedSprite | null;
-} = { funnel: null, whirlOcean: null, whirlLand: null, cloudCumulus: null, cloudWispy: null, cloudStorm: null };
+} = { funnel: null, whirlOcean: null, whirlLand: null, cloudCumulus: null, cloudWispy: null };
 
 async function loadSkiaSprite(mod: number): Promise<LoadedSprite | null> {
   try {
@@ -2130,7 +2127,6 @@ export function warmTornadoSprites(): void {
   loadSkiaSprite(require('../../assets/tornado_whirl_land.png')).then((s) => { tornadoSprites.whirlLand = s; });
   loadSkiaSprite(require('../../assets/cloud_cumulus.png')).then((s) => { tornadoSprites.cloudCumulus = s; });
   loadSkiaSprite(require('../../assets/cloud_wispy.png')).then((s) => { tornadoSprites.cloudWispy = s; });
-  loadSkiaSprite(require('../../assets/cloud_storm.png')).then((s) => { tornadoSprites.cloudStorm = s; });
 }
 
 function drawCenteredSprite(
@@ -2176,14 +2172,14 @@ function drawTornadoGroundFootprint(
   const swirlDir = h.vx >= 0 ? 1 : -1;
   const mirrorY = -swirlDir;
   // Oblique cast storm shadow across ocean/farmland (down-right)
-  drawRadialCircle(canvas, h.x + 56, h.y + 68, h.r * 0.94, c.p.tornadoShadow, 0.8);
+  drawRadialCircle(canvas, h.x + 38, h.y + 46, h.r * 0.85, c.p.tornadoShadow, 0.72);
 
   const whirl = isOcean ? tornadoSprites.whirlOcean : tornadoSprites.whirlLand;
   if (whirl) {
     // Outer sweeping sea whirlpool / farmland dust bowl
-    drawCenteredSprite(canvas, whirl, h.x, h.y, h.r * 0.96, time * 115 * swirlDir, mirrorY, 0.86, c.p.tornadoSprite);
+    drawCenteredSprite(canvas, whirl, h.x, h.y, h.r * 0.88, time * 115 * swirlDir, mirrorY, 0.84, c.p.tornadoSprite);
     // Inner faster churning vortex core
-    drawCenteredSprite(canvas, whirl, h.x, h.y, h.innerR * 2.1, time * 245 * swirlDir + 95, mirrorY, 0.92, c.p.tornadoSprite);
+    drawCenteredSprite(canvas, whirl, h.x, h.y, h.innerR * 1.95, time * 245 * swirlDir + 95, mirrorY, 0.9, c.p.tornadoSprite);
     return;
   }
 
@@ -2213,10 +2209,10 @@ function drawTornadoColumn(
   if (!tornadoAssetsLoading) warmTornadoSprites();
   const swirlDir = h.vx >= 0 ? 1 : -1;
   const mirrorY = -swirlDir;
-  const tiltX = -46;
-  const tiltY = -108;
-  const baseR = h.innerR * 0.56;
-  const crownR = h.r * 0.95;
+  const tiltX = -30;
+  const tiltY = -70;
+  const baseR = h.innerR * 0.5;
+  const crownR = h.r * 0.82;
 
   // Deterministic cloud-to-cloud internal lightning flash rhythm
   const flashWave = Math.sin(time * 11.3 + h.id * 4.7) + Math.cos(time * 6.9 + h.id * 1.3);
@@ -3140,16 +3136,17 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
   for (const h of mapHazards) {
     if (!visible(h.x, h.y, h.r + 140)) continue;
     if (h.kind === 'thunderstorm') {
-      const stormImg = tornadoSprites.cloudStorm;
-      if (stormImg) {
-        drawCenteredSprite(canvas, stormImg, h.x, h.y, h.r * 1.12, time * 12 + h.id * 45, 1, 0.88, c.p.tornadoSprite);
-        drawCenteredSprite(canvas, stormImg, h.x + 24, h.y - 18, h.r * 0.82, -time * 18 + h.id * 90, -1, 0.72, c.p.tornadoSprite);
+      const wispImg = tornadoSprites.cloudWispy;
+      if (wispImg) {
+        drawCenteredSprite(canvas, wispImg, h.x, h.y, h.r * 0.98, time * 12 + h.id * 45, 1, 0.52, c.p.tornadoSprite);
+        if (tornadoSprites.cloudCumulus) {
+          drawCenteredSprite(canvas, tornadoSprites.cloudCumulus, h.x + 20, h.y - 16, h.r * 0.72, -time * 16 + h.id * 90, -1, 0.55, c.p.tornadoSprite);
+        }
         if (h.charge > 0.78) {
-          drawRadialCircle(canvas, h.x, h.y, h.innerR * 1.5, c.p.tornadoLightningGlow, (h.charge - 0.78) * 3.5);
+          drawRadialCircle(canvas, h.x, h.y, h.innerR * 1.45, c.p.tornadoLightningGlow, (h.charge - 0.78) * 3.4);
         }
       } else {
-        drawRadialCircle(canvas, h.x, h.y, h.r * 1.08, c.p.vortexOuterCloud, 0.85);
-        drawRadialCircle(canvas, h.x + 28, h.y - 22, h.r * 0.78, c.p.hdrSmokeCloud, 0.55);
+        drawRadialCircle(canvas, h.x, h.y, h.r * 0.92, c.p.vortexOuterCloud, 0.55);
       }
       // Tailwind streaks across storm zone
       const wNorm = Math.hypot(h.vx, h.vy) || 1;
