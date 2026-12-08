@@ -89,12 +89,22 @@ const terrainCache: Record<string, TerrainData> = {};
 const groundImgCache: Record<string, SkImage | null> = {};
 const treesImgCache: Record<string, SkImage | null> = {};
 const TREE_UNIT_DST = Skia.XYWHRect(-1, -1, 2, 2);
+const UNIT_CIRCLE_PATH = Skia.Path.MakeFromSVGString('M 1 0 A 1 1 0 1 0 -1 0 A 1 1 0 1 0 1 0 Z')!;
 interface TreeSprite {
   img: SkImage;
   src: SkRect;
 }
+interface GroundTiles {
+  grass: TreeSprite | null;
+  ocean: TreeSprite | null;
+  wheat: TreeSprite | null;
+  soil: TreeSprite | null;
+  asphalt: TreeSprite | null;
+  sand: TreeSprite | null;
+}
+
 let treeSprites: TreeSprite[] | null = null;
-let grassTileSprite: TreeSprite | null = null;
+const groundTiles: GroundTiles = { grass: null, ocean: null, wheat: null, soil: null, asphalt: null, sand: null };
 let treeSpriteLoading = false;
 
 async function decodeTreeSprite(mod: number): Promise<TreeSprite | null> {
@@ -126,13 +136,60 @@ export function warmTreeSprite(): void {
     })
     .catch(() => {});
 
-  decodeTreeSprite(require('../../assets/ground_grass.jpg'))
-    .then((tile) => {
-      if (!tile) return;
-      grassTileSprite = tile;
-      for (const k of Object.keys(groundImgCache)) delete groundImgCache[k];
+  Promise.all([
+    decodeTreeSprite(require('../../assets/ground_grass.jpg')),
+    decodeTreeSprite(require('../../assets/ground_ocean.jpg')),
+    decodeTreeSprite(require('../../assets/ground_wheat.jpg')),
+    decodeTreeSprite(require('../../assets/ground_soil.jpg')),
+    decodeTreeSprite(require('../../assets/ground_asphalt.jpg')),
+    decodeTreeSprite(require('../../assets/ground_sand.jpg')),
+  ])
+    .then(([grass, ocean, wheat, soil, asphalt, sand]) => {
+      groundTiles.grass = grass;
+      groundTiles.ocean = ocean;
+      groundTiles.wheat = wheat;
+      groundTiles.soil = soil;
+      groundTiles.asphalt = asphalt;
+      groundTiles.sand = sand;
+      if (grass || ocean || wheat || soil || asphalt || sand) {
+        for (const k of Object.keys(groundImgCache)) delete groundImgCache[k];
+      }
     })
     .catch(() => {});
+}
+
+function fillTiledRect(
+  canvas: SkCanvas,
+  tile: TreeSprite,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  tileSz: number,
+  alpha: number,
+  paintRef: SkPaint,
+  rotDeg = 0,
+) {
+  canvas.save();
+  canvas.clipRect(Skia.XYWHRect(x, y, w, h), ClipOp.Intersect, false);
+  paintRef.setAlphaf(alpha);
+  const cols = Math.ceil(w / tileSz);
+  const rows = Math.ceil(h / tileSz);
+  const half = tileSz / 2;
+  for (let ty = 0; ty < rows; ty++) {
+    for (let tx = 0; tx < cols; tx++) {
+      const cx = x + tx * tileSz + half;
+      const cy = y + ty * tileSz + half;
+      canvas.save();
+      canvas.translate(cx, cy);
+      if (rotDeg !== 0) canvas.rotate(rotDeg, 0, 0);
+      canvas.scale((tx % 2 === 0 ? 1 : -1) * half, (ty % 2 === 0 ? 1 : -1) * half);
+      canvas.drawImageRect(tile.img, tile.src, TREE_UNIT_DST, paintRef, true);
+      canvas.restore();
+    }
+  }
+  paintRef.setAlphaf(1);
+  canvas.restore();
 }
 const cachedImagePaint = Skia.Paint();
 const TERRAIN_RASTER_SCALE = 0.5;
@@ -491,25 +548,12 @@ export function drawGroundTerrain(
 ) {
   const p = getPaints();
 
-  // Base tiled grass ground texture across Farmland valley
-  const hasGrass = mapId === 'farmland' && grassTileSprite !== null;
-  if (hasGrass && grassTileSprite) {
-    const tileSz = 420;
-    const cols = Math.ceil(arenaW / tileSz);
-    const rows = Math.ceil(arenaH / tileSz);
-    const half = tileSz / 2;
-    for (let ty = 0; ty < rows; ty++) {
-      for (let tx = 0; tx < cols; tx++) {
-        const cx = tx * tileSz + half;
-        const cy = ty * tileSz + half;
-        if (!visible(cx, cy, tileSz)) continue;
-        canvas.save();
-        canvas.translate(cx, cy);
-        canvas.scale((tx % 2 === 0 ? 1 : -1) * half, (ty % 2 === 0 ? 1 : -1) * half);
-        canvas.drawImageRect(grassTileSprite.img, grassTileSprite.src, TREE_UNIT_DST, p.treeSpriteCanopy, true);
-        canvas.restore();
-      }
-    }
+  // Base tiled ground surface (Deep ocean waves on Ocean, lush meadow grass on Farmland)
+  const hasGrass = mapId === 'farmland' && groundTiles.grass !== null;
+  if (mapId === 'ocean' && groundTiles.ocean) {
+    fillTiledRect(canvas, groundTiles.ocean, 0, 0, arenaW, arenaH, 520, 1, p.treeSpriteCanopy);
+  } else if (hasGrass && groundTiles.grass) {
+    fillTiledRect(canvas, groundTiles.grass, 0, 0, arenaW, arenaH, 420, 1, p.treeSpriteCanopy);
   }
 
   // 0. Ocean Reef Shoals & Naval Battle Platforms (Sky Force Naval Theater)
@@ -519,6 +563,15 @@ export function drawGroundTerrain(
       canvas.save();
       canvas.translate(sh.x, sh.y);
       canvas.rotate((sh.angle * 180) / Math.PI, 0, 0);
+      if (groundTiles.sand) {
+        canvas.save();
+        canvas.scale(sh.rx * 0.72, sh.ry * 0.72);
+        canvas.clipPath(UNIT_CIRCLE_PATH, ClipOp.Intersect, true);
+        p.treeSpriteCanopy.setAlphaf(0.28);
+        canvas.drawImageRect(groundTiles.sand.img, groundTiles.sand.src, TREE_UNIT_DST, p.treeSpriteCanopy, true);
+        p.treeSpriteCanopy.setAlphaf(1);
+        canvas.restore();
+      }
       canvas.drawOval(Skia.XYWHRect(-sh.rx, -sh.ry, sh.rx * 2, sh.ry * 2), p.shoal);
       canvas.drawOval(Skia.XYWHRect(-sh.rx * 0.6, -sh.ry * 0.6, sh.rx * 1.2, sh.ry * 1.2), p.shoalInner);
       canvas.restore();
@@ -562,28 +615,37 @@ export function drawGroundTerrain(
     }
   }
 
-  // 1. Draw patchwork fields
+  // 1. Draw patchwork fields (textured with wheat, soil & meadow grass tiles)
   for (const f of terrain.fields) {
     if (!visible(f.x + f.w / 2, f.y + f.h / 2, Math.max(f.w, f.h))) continue;
     const rect = Skia.XYWHRect(f.x, f.y, f.w, f.h);
+    const rowRot = f.furrowDir === 'h' ? 90 : 0;
 
-    // Farmland / countryside: blend agricultural crop tints over textured meadow grass
-    const fieldPaint = p.crops[f.crop];
-    if (hasGrass) {
-      const tintA = f.crop === 'pasture' ? 0.18 : f.crop === 'fallow' ? 0.28 : f.crop === 'plowed' ? 0.65 : 0.56;
-      fieldPaint.setAlphaf(tintA);
-    }
-    canvas.drawRect(rect, fieldPaint);
-    fieldPaint.setAlphaf(1);
-
-    // Furrows / tractor lines
-    if (f.furrowDir === 'h') {
-      for (let ly = f.y + 12; ly < f.y + f.h; ly += 14) {
-        canvas.drawLine(f.x + 4, ly, f.x + f.w - 4, ly, p.furrow);
+    if ((f.crop === 'wheat' || f.crop === 'canola') && groundTiles.wheat) {
+      fillTiledRect(canvas, groundTiles.wheat, f.x, f.y, f.w, f.h, 280, 0.95, p.treeSpriteCanopy, rowRot);
+      if (f.crop === 'canola') {
+        p.crops.canola.setAlphaf(0.32);
+        canvas.drawRect(rect, p.crops.canola);
+        p.crops.canola.setAlphaf(1);
       }
-    } else if (f.furrowDir === 'v') {
-      for (let lx = f.x + 12; lx < f.x + f.w; lx += 14) {
-        canvas.drawLine(lx, f.y + 4, lx, f.y + f.h - 4, p.furrow);
+    } else if (f.crop === 'plowed' && groundTiles.soil) {
+      fillTiledRect(canvas, groundTiles.soil, f.x, f.y, f.w, f.h, 260, 0.96, p.treeSpriteCanopy, rowRot);
+    } else {
+      const fieldPaint = p.crops[f.crop];
+      if (hasGrass) {
+        const tintA = f.crop === 'pasture' ? 0.16 : f.crop === 'fallow' ? 0.24 : 0.56;
+        fieldPaint.setAlphaf(tintA);
+      }
+      canvas.drawRect(rect, fieldPaint);
+      fieldPaint.setAlphaf(1);
+      if (f.furrowDir === 'h') {
+        for (let ly = f.y + 12; ly < f.y + f.h; ly += 14) {
+          canvas.drawLine(f.x + 4, ly, f.x + f.w - 4, ly, p.furrow);
+        }
+      } else if (f.furrowDir === 'v') {
+        for (let lx = f.x + 12; lx < f.x + f.w; lx += 14) {
+          canvas.drawLine(lx, f.y + 4, lx, f.y + f.h - 4, p.furrow);
+        }
       }
     }
 
@@ -591,17 +653,27 @@ export function drawGroundTerrain(
     canvas.drawRect(rect, p.hedgeBorder);
   }
 
-  // 2. Draw roads
+  // 2. Draw roads (real asphalt highways & dirt/sand lanes)
   for (const rd of terrain.roads) {
     const cx = (rd.x1 + rd.x2) / 2;
     const cy = (rd.y1 + rd.y2) / 2;
     const len = Math.hypot(rd.x2 - rd.x1, rd.y2 - rd.y1);
     if (!visible(cx, cy, len / 2)) continue;
 
-    const roadPaint = rd.kind === 'paved' ? p.roadPaved : p.roadDirt;
-    roadPaint.setStyle(PaintStyle.Stroke);
-    roadPaint.setStrokeWidth(rd.width);
-    canvas.drawLine(rd.x1, rd.y1, rd.x2, rd.y2, roadPaint);
+    const roadTex = rd.kind === 'paved' ? groundTiles.asphalt : (groundTiles.sand ?? groundTiles.soil);
+    if (roadTex) {
+      const angDeg = (Math.atan2(rd.y2 - rd.y1, rd.x2 - rd.x1) * 180) / Math.PI;
+      canvas.save();
+      canvas.translate(cx, cy);
+      canvas.rotate(angDeg, 0, 0);
+      fillTiledRect(canvas, roadTex, -len / 2, -rd.width / 2, len, rd.width, 200, 0.95, p.treeSpriteCanopy);
+      canvas.restore();
+    } else {
+      const roadPaint = rd.kind === 'paved' ? p.roadPaved : p.roadDirt;
+      roadPaint.setStyle(PaintStyle.Stroke);
+      roadPaint.setStrokeWidth(rd.width);
+      canvas.drawLine(rd.x1, rd.y1, rd.x2, rd.y2, roadPaint);
+    }
 
     if (rd.kind === 'paved') {
       // Center dashed road marking
@@ -620,12 +692,17 @@ export function drawGroundTerrain(
     const halfW = rw.width / 2;
     const runRect = Skia.XYWHRect(-halfL, -halfW, rw.length, rw.width);
 
-    // Asphalt surface & dark perimeter
-    canvas.drawRect(runRect, p.runwayAsphalt);
+    // Asphalt surface (photographic worn tarmac when loaded) & dark perimeter
+    if (groundTiles.asphalt) {
+      fillTiledRect(canvas, groundTiles.asphalt, -halfL, -halfW, rw.length, rw.width, 220, 0.98, p.treeSpriteCanopy);
+      fillTiledRect(canvas, groundTiles.asphalt, -130, -halfW - 64, 240, 56, 200, 0.96, p.treeSpriteCanopy);
+    } else {
+      canvas.drawRect(runRect, p.runwayAsphalt);
+      canvas.drawRect(Skia.XYWHRect(-130, -halfW - 64, 240, 56), p.runwayAsphalt);
+    }
     canvas.drawRect(runRect, p.runwayBorder);
 
-    // Adjacent tactical tarmac apron, hangars & fuel tanks
-    canvas.drawRect(Skia.XYWHRect(-130, -halfW - 64, 240, 56), p.runwayAsphalt);
+    // Adjacent tactical tarmac apron markings, hangars & fuel tanks
     canvas.drawLine(-40, -halfW - 8, -40, -halfW, p.runwayLine);
     canvas.drawLine(40, -halfW - 8, 40, -halfW, p.runwayLine);
     // Twin military hangars with shadow & ribbed roof lines
