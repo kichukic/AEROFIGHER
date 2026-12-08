@@ -7,7 +7,7 @@ import { GameEvent, IDLE_INPUT, Input } from '../sim/types';
 import { SPECIALS, PLANES } from '../sim/planes';
 import { Controls } from './Controls';
 import { AccoladeItem, Hud, KillFeedItem } from './Hud';
-import { drawFrame, FxSystem, planeColor } from './render';
+import { drawFrame, FxSystem, planeColor, warmTornadoSprites } from './render';
 import { warmPlaneSprite } from './planeArt';
 import { warmTerrainCache } from './terrainArt';
 import { MAPS } from '../sim/maps';
@@ -128,6 +128,7 @@ export function GameScreen() {
     if (!session) return;
     const { config, planes } = session.world;
     warmTerrainCache(config.map, config.arenaW, config.arenaH, MAPS[config.map].palette);
+    warmTornadoSprites();
     for (const p of planes) {
       warmPlaneSprite(p.type, planeColor(session.world, p, session.myId));
     }
