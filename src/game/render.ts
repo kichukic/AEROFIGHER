@@ -1,4 +1,4 @@
-import { matchFont, PaintStyle, Skia, SkCanvas, SkFont, SkPaint, SkPath, StrokeCap } from '@shopify/react-native-skia';
+import { matchFont, PaintStyle, Skia, SkCanvas, SkFont, SkPaint, SkPath, StrokeCap, TileMode } from '@shopify/react-native-skia';
 import { PLANES } from '../sim/planes';
 import { Cloud, GameEvent, isTeamMode, MapId, Missile, PickupKind, Plane, PlaneType, World } from '../sim/types';
 import { MAPS, MapPalette } from '../sim/maps';
@@ -42,6 +42,21 @@ function paint(color: string, stroke = 0, alpha = 1): SkPaint {
     p.setStrokeCap(StrokeCap.Round);
   }
   p.setAlphaf(alpha);
+  return p;
+}
+
+function radialPaint(colors: string[], pos: number[]): SkPaint {
+  const p = Skia.Paint();
+  p.setAntiAlias(true);
+  p.setShader(
+    Skia.Shader.MakeRadialGradient(
+      { x: 0, y: 0 },
+      1,
+      colors.map((c) => Skia.Color(c)),
+      pos,
+      TileMode.Clamp,
+    ),
+  );
   return p;
 }
 
@@ -109,6 +124,7 @@ let cache: {
   treeBranchPath: SkPath;
   leafShardPath: SkPath;
   woodSplinterPath: SkPath;
+  flameTonguePath: SkPath;
   fill: Record<string, SkPaint>;
   outline: SkPaint;
   font: SkFont;
@@ -308,6 +324,7 @@ function getCache() {
     treeBranchPath: polyPath([[-1.0, 0], [0.1, -0.2], [0.9, -0.75], [0.45, -0.05], [1.15, 0.25], [0.25, 0.2], [-0.3, 0.7]]),
     leafShardPath: Skia.Path.MakeFromSVGString('M -0.9 0 Q 0 -0.65 1.05 0 Q 0 0.65 -0.9 0 Z')!,
     woodSplinterPath: polyPath([[-1.1, -0.1], [1.2, 0], [-1.0, 0.14]]),
+    flameTonguePath: Skia.Path.MakeFromSVGString('M -0.45 -0.22 Q 0.25 -0.36 1.28 0 Q 0.25 0.36 -0.45 0.22 Q -0.72 0 -0.45 -0.22 Z')!,
     fill: {},
     outline: paint('#1b1b2f', 0.12),
     font,
@@ -396,6 +413,16 @@ function getCache() {
       woodBark: paint('#4a2c14'),
       woodCore: paint('#d6b37c'),
       woodSplinter: paint('#c29b61'),
+      // HDR radial gradient explosion shaders
+      hdrFlash: radialPaint(['#ffffff', '#fef9c3', '#ff9900', 'rgba(255,80,0,0)'], [0, 0.28, 0.62, 1]),
+      hdrFireball: radialPaint(['#ffffff', '#fde047', '#ff7b00', '#dc2626', 'rgba(80,10,0,0)'], [0, 0.22, 0.5, 0.78, 1]),
+      hdrGlowHalo: radialPaint(['rgba(255,150,40,0.46)', 'rgba(255,65,10,0.2)', 'rgba(0,0,0,0)'], [0, 0.48, 1]),
+      hdrLitSmoke: radialPaint(['rgba(165,65,22,0.78)', 'rgba(52,40,36,0.68)', 'rgba(24,24,27,0.42)', 'rgba(15,15,18,0)'], [0, 0.35, 0.72, 1]),
+      hdrSmokeCloud: radialPaint(['rgba(30,32,38,0.86)', 'rgba(48,52,60,0.62)', 'rgba(65,70,80,0.28)', 'rgba(24,26,30,0)'], [0, 0.38, 0.74, 1]),
+      hdrWaterPlume: radialPaint(['rgba(255,255,255,0.9)', 'rgba(186,230,253,0.65)', 'rgba(14,165,233,0.25)', 'rgba(14,165,233,0)'], [0, 0.32, 0.7, 1]),
+      hdrFlameTongue: radialPaint(['#ffffff', '#fde047', '#ff6b00', 'rgba(220,30,0,0)'], [0, 0.3, 0.68, 1]),
+      blastRingWarm: paint('#ffecb3', 3.4, 0.9),
+      blastRingOuter: paint('#ff9800', 2.0, 0.7),
     },
   };
   return cache;
@@ -440,7 +467,7 @@ interface Fx {
   y: number;
   age: number;
   life: number;
-  kind: 'boom' | 'smallboom' | 'spark' | 'flare' | 'flak' | 'dash' | 'dmgText' | 'smokePuff' | 'fireEmber' | 'shockwave' | 'shrapnel' | 'casing' | 'cloak' | 'overdrive' | 'cloudVapor' | 'cloudMist' | 'cloudTrail' | 'groundShockwave' | 'groundFireball' | 'groundSmoke' | 'engineTrail' | 'jetPart' | 'rivet' | 'oilDrop' | 'woodLog' | 'treeBranch' | 'leafShard' | 'woodSplinter';
+  kind: 'boom' | 'smallboom' | 'spark' | 'flare' | 'flak' | 'dash' | 'dmgText' | 'smokePuff' | 'fireEmber' | 'shockwave' | 'shrapnel' | 'casing' | 'cloak' | 'overdrive' | 'cloudVapor' | 'cloudMist' | 'cloudTrail' | 'groundShockwave' | 'groundFireball' | 'groundSmoke' | 'engineTrail' | 'jetPart' | 'rivet' | 'oilDrop' | 'woodLog' | 'treeBranch' | 'leafShard' | 'woodSplinter' | 'fireTongue' | 'waterGeyser';
   vx?: number;
   vy?: number;
   text?: string;
@@ -673,51 +700,84 @@ export class FxSystem {
           if (this.craters.length > 35) this.craters.splice(0, this.craters.length - 35);
           this.pendingTreeBlasts.push({ x: e.x, y: e.y });
 
-          // Kinetic ground shockwave blast ring
+          // Kinetic dual-wave ground shockwave blast rings
           this.list.push({
             x: e.x,
             y: e.y,
             age: 0,
-            life: 0.55,
+            life: 0.52,
             kind: 'groundShockwave',
-            radius: 110,
+            radius: 125,
           });
 
-          // Multi-lobed fireball dome
+          // Multi-lobed volumetric fireball dome
           this.list.push({
             x: e.x,
             y: e.y,
             age: 0,
-            life: 0.65,
+            life: 0.68,
             kind: 'groundFireball',
-            radius: 34,
+            radius: 38,
           });
-          for (let i = 0; i < 5; i++) {
-            const a = (i / 5) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
-            const dist = 12 + Math.random() * 16;
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+            const dist = 10 + Math.random() * 16;
             this.list.push({
               x: e.x + Math.cos(a) * dist,
               y: e.y + Math.sin(a) * dist,
-              vx: Math.cos(a) * 35,
-              vy: Math.sin(a) * 35 - 15,
+              vx: Math.cos(a) * 38,
+              vy: Math.sin(a) * 38 - 16,
               age: 0,
-              life: 0.45 + Math.random() * 0.2,
+              life: 0.48 + Math.random() * 0.22,
               kind: 'groundFireball',
-              radius: 20 + Math.random() * 8,
+              radius: 22 + Math.random() * 10,
             });
           }
 
-          // Billowing dark soot / smoke rising from the crater
-          for (let i = 0; i < 5; i++) {
+          // Directional supersonic flame jets (fire tongues)
+          for (let i = 0; i < 10; i++) {
+            const a = (i / 10) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+            const spd = 85 + Math.random() * 130;
             this.list.push({
-              x: e.x + (Math.random() - 0.5) * 22,
-              y: e.y + (Math.random() - 0.5) * 14,
-              vx: (Math.random() - 0.5) * 30,
-              vy: -35 - Math.random() * 25,
+              x: e.x + Math.cos(a) * 6,
+              y: e.y + Math.sin(a) * 6,
+              vx: Math.cos(a) * spd,
+              vy: Math.sin(a) * spd - 14,
+              angle: a,
               age: 0,
-              life: 1.2 + Math.random() * 0.5,
+              life: 0.22 + Math.random() * 0.14,
+              kind: 'fireTongue',
+              radius: 16 + Math.random() * 14,
+            });
+          }
+
+          // Billowing dark soot / underlit charcoal smoke rising from the crater
+          for (let i = 0; i < 8; i++) {
+            this.list.push({
+              x: e.x + (Math.random() - 0.5) * 24,
+              y: e.y + (Math.random() - 0.5) * 16,
+              vx: (Math.random() - 0.5) * 34,
+              vy: -36 - Math.random() * 32,
+              age: 0,
+              life: 1.3 + Math.random() * 0.6,
               kind: 'groundSmoke',
-              radius: 14 + Math.random() * 10,
+              radius: 16 + Math.random() * 11,
+            });
+          }
+
+          // Glowing embers rising out of the fireball
+          for (let i = 0; i < 10; i++) {
+            const a = Math.random() * Math.PI * 2;
+            const spd = 45 + Math.random() * 95;
+            this.list.push({
+              x: e.x + (Math.random() - 0.5) * 14,
+              y: e.y + (Math.random() - 0.5) * 14,
+              vx: Math.cos(a) * spd,
+              vy: Math.sin(a) * spd - 26,
+              age: 0,
+              life: 0.45 + Math.random() * 0.35,
+              kind: 'fireEmber',
+              radius: 4 + Math.random() * 4,
             });
           }
 
@@ -742,9 +802,9 @@ export class FxSystem {
           }
 
           // Fiery molten sparks
-          for (let i = 0; i < 18; i++) {
+          for (let i = 0; i < 22; i++) {
             const a = Math.random() * Math.PI * 2;
-            const spd = 120 + Math.random() * 190;
+            const spd = 120 + Math.random() * 200;
             this.list.push({
               x: e.x,
               y: e.y,
@@ -756,9 +816,53 @@ export class FxSystem {
             });
           }
         } else {
-          this.list.push({ x: e.x, y: e.y, age: 0, life: e.big ? 0.9 : 0.45, kind: e.big ? 'boom' : 'smallboom' });
+          this.list.push({ x: e.x, y: e.y, age: 0, life: e.big ? 0.95 : 0.45, kind: e.big ? 'boom' : 'smallboom' });
           // Kinetic expanding shockwave ring
-          this.list.push({ x: e.x, y: e.y, age: 0, life: e.big ? 0.65 : 0.35, kind: 'shockwave', radius: e.big ? 140 : 70 });
+          this.list.push({ x: e.x, y: e.y, age: 0, life: e.big ? 0.62 : 0.32, kind: 'shockwave', radius: e.big ? 150 : 75 });
+          // Directional fiery blast jets shooting from the detonation core
+          const tongueCount = e.big ? 12 : 5;
+          for (let i = 0; i < tongueCount; i++) {
+            const a = (i / tongueCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.55;
+            const spd = (e.big ? 110 : 70) + Math.random() * (e.big ? 160 : 80);
+            this.list.push({
+              x: e.x + Math.cos(a) * 6,
+              y: e.y + Math.sin(a) * 6,
+              vx: Math.cos(a) * spd,
+              vy: Math.sin(a) * spd,
+              angle: a,
+              age: 0,
+              life: (e.big ? 0.24 : 0.16) + Math.random() * 0.12,
+              kind: 'fireTongue',
+              radius: (e.big ? 22 : 12) + Math.random() * (e.big ? 16 : 8),
+            });
+          }
+          if (!e.big) {
+            for (let i = 0; i < 3; i++) {
+              this.list.push({
+                x: e.x + (Math.random() - 0.5) * 10,
+                y: e.y + (Math.random() - 0.5) * 10,
+                vx: (Math.random() - 0.5) * 28,
+                vy: -14 - Math.random() * 18,
+                age: 0,
+                life: 0.65 + Math.random() * 0.3,
+                kind: 'smokePuff',
+                radius: 9 + Math.random() * 6,
+              });
+            }
+            for (let i = 0; i < 8; i++) {
+              const a = Math.random() * Math.PI * 2;
+              const spd = 90 + Math.random() * 130;
+              this.list.push({
+                x: e.x,
+                y: e.y,
+                vx: Math.cos(a) * spd,
+                vy: Math.sin(a) * spd,
+                age: 0,
+                life: 0.22 + Math.random() * 0.18,
+                kind: 'spark',
+              });
+            }
+          }
           if (e.big) {
             // Eject intact recognizable aircraft chunks (wings, tail fins, canopy, cowling, struts)
             for (let i = 0; i < 14; i++) {
@@ -801,23 +905,38 @@ export class FxSystem {
                 color: i % 3 === 0 ? '#ffb703' : i % 3 === 1 ? '#333333' : '#ff5500',
               });
             }
-            // Billowing smoke puffs
-            for (let i = 0; i < 6; i++) {
+            // Billowing underlit charcoal smoke puffs
+            for (let i = 0; i < 10; i++) {
               this.list.push({
-                x: e.x + (Math.random() - 0.5) * 16,
-                y: e.y + (Math.random() - 0.5) * 16,
-                vx: (Math.random() - 0.5) * 40,
-                vy: -20 - Math.random() * 30,
+                x: e.x + (Math.random() - 0.5) * 20,
+                y: e.y + (Math.random() - 0.5) * 20,
+                vx: (Math.random() - 0.5) * 48,
+                vy: -22 - Math.random() * 34,
                 age: 0,
-                life: 1.4 + Math.random() * 0.6,
+                life: 1.5 + Math.random() * 0.7,
                 kind: 'smokePuff',
-                radius: 10 + Math.random() * 8,
+                radius: 13 + Math.random() * 10,
               });
             }
-            // Extra sparks
-            for (let i = 0; i < 20; i++) {
+            // Hot burning fuel embers
+            for (let i = 0; i < 12; i++) {
               const a = Math.random() * Math.PI * 2;
-              const spd = 140 + Math.random() * 200;
+              const spd = 55 + Math.random() * 115;
+              this.list.push({
+                x: e.x + (Math.random() - 0.5) * 12,
+                y: e.y + (Math.random() - 0.5) * 12,
+                vx: Math.cos(a) * spd,
+                vy: Math.sin(a) * spd,
+                age: 0,
+                life: 0.45 + Math.random() * 0.35,
+                kind: 'fireEmber',
+                radius: 4.5 + Math.random() * 4,
+              });
+            }
+            // Extra high-velocity fiery sparks
+            for (let i = 0; i < 24; i++) {
+              const a = Math.random() * Math.PI * 2;
+              const spd = 140 + Math.random() * 210;
               this.list.push({
                 x: e.x,
                 y: e.y,
@@ -1044,6 +1163,21 @@ export class FxSystem {
       if (this.pendingTreeBlasts.length > 0) {
         for (const blast of this.pendingTreeBlasts) {
           this.shatterTreesAt(blast.x, blast.y, mapId, arenaW, arenaH);
+          if (mapId === 'ocean') {
+            // High-spray ocean splash geyser plumes on sea impacts
+            for (let i = 0; i < 7; i++) {
+              this.list.push({
+                x: blast.x + (Math.random() - 0.5) * 20,
+                y: blast.y + (Math.random() - 0.5) * 12,
+                vx: (Math.random() - 0.5) * 95,
+                vy: -45 - Math.random() * 75,
+                age: 0,
+                life: 0.65 + Math.random() * 0.35,
+                kind: 'waterGeyser',
+                radius: 16 + Math.random() * 14,
+              });
+            }
+          }
         }
         this.pendingTreeBlasts = [];
       }
@@ -1105,15 +1239,25 @@ export class FxSystem {
           radius: 3 + Math.random() * 2.5,
         });
       }
-      if (f.kind === 'groundSmoke') {
+      if (f.kind === 'groundSmoke' || f.kind === 'smokePuff') {
         f.vx = (f.vx ?? 0) * 0.95;
         f.vy = (f.vy ?? 0) * 0.95;
-        f.radius = (f.radius ?? 14) * (1 + dt * 1.3);
+        f.radius = (f.radius ?? 14) * (1 + dt * 1.15);
       }
       if (f.kind === 'groundFireball') {
         f.vx = (f.vx ?? 0) * 0.92;
         f.vy = (f.vy ?? 0) * 0.92;
-        f.radius = (f.radius ?? 20) * (1 + dt * 0.9);
+        f.radius = (f.radius ?? 20) * (1 + dt * 0.95);
+      }
+      if (f.kind === 'fireTongue') {
+        f.vx = (f.vx ?? 0) * 0.88;
+        f.vy = (f.vy ?? 0) * 0.88;
+        f.radius = (f.radius ?? 18) * (1 + dt * 1.4);
+      }
+      if (f.kind === 'waterGeyser') {
+        f.vx = (f.vx ?? 0) * 0.94;
+        f.vy = (f.vy ?? 0) * 0.94 + 55 * dt;
+        f.radius = (f.radius ?? 16) * (1 + dt * 1.45);
       }
       if (f.kind === 'cloudVapor' || f.kind === 'cloudTrail') {
         f.vx = (f.vx ?? 0) * 0.94;
@@ -1783,6 +1927,17 @@ export interface Camera {
   y: number;
   zoom?: number;
   lockProgress?: number;
+}
+
+function drawRadialCircle(canvas: SkCanvas, x: number, y: number, r: number, p: SkPaint, alpha = 1) {
+  if (r <= 0.1 || alpha <= 0.01) return;
+  p.setAlphaf(Math.min(1, alpha));
+  canvas.save();
+  canvas.translate(x, y);
+  canvas.scale(r, r);
+  canvas.drawCircle(0, 0, 1, p);
+  canvas.restore();
+  p.setAlphaf(1);
 }
 
 export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: Camera, vw: number, vh: number, time: number) {
@@ -2724,35 +2879,55 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       odPaint.setAlphaf(1);
     } else if (f.kind === 'groundShockwave') {
       const isOcean = w.config.map === 'ocean';
-      const swPaint = isOcean ? c.p.groundShockwaveWater : c.p.groundShockwave;
-      const alpha = Math.max(0, (1 - t) * 0.85);
+      const swPaint = isOcean ? c.p.groundShockwaveWater : c.p.blastRingWarm;
+      const alpha = Math.max(0, (1 - t) * 0.9);
       swPaint.setAlphaf(alpha);
-      const rad = 10 + t * (f.radius ?? 110);
+      const rad = 12 + t * (f.radius ?? 125);
       canvas.drawCircle(f.x, f.y, rad, swPaint);
+      swPaint.setAlphaf(1);
+      // Secondary trailing heat pressure wave
+      c.p.blastRingOuter.setAlphaf(Math.max(0, (1 - t * 1.15) * 0.65));
+      canvas.drawCircle(f.x, f.y, 6 + t * ((f.radius ?? 125) * 0.72), c.p.blastRingOuter);
+      c.p.blastRingOuter.setAlphaf(1);
     } else if (f.kind === 'groundFireball') {
-      const rad = (f.radius ?? 24) * (0.6 + t * 0.8);
-      // Outer crimson flame
-      c.p.groundFireOuter.setAlphaf(Math.max(0, (1 - t * t) * 0.9));
-      canvas.drawCircle(f.x, f.y, rad, c.p.groundFireOuter);
-      // Mid solar gold
-      c.p.groundFireMid.setAlphaf(Math.max(0, (1 - t) * 0.95));
-      canvas.drawCircle(f.x, f.y, rad * 0.65, c.p.groundFireMid);
-      // White-hot core
-      if (t < 0.6) {
-        c.p.groundFireCore.setAlphaf(Math.max(0, (1 - t / 0.6) * 0.98));
-        canvas.drawCircle(f.x, f.y, rad * 0.35, c.p.groundFireCore);
+      const rad = (f.radius ?? 26) * (0.55 + t * 0.85);
+      // Warm ground illumination halo
+      drawRadialCircle(canvas, f.x, f.y, rad * 2.1, c.p.hdrGlowHalo, Math.max(0, (1 - t) * 0.85));
+      // Smooth HDR fiery plasma dome
+      drawRadialCircle(canvas, f.x, f.y, rad, c.p.hdrFireball, Math.max(0, (1 - t * t) * 0.95));
+      if (t < 0.35) {
+        drawRadialCircle(canvas, f.x, f.y, rad * 0.75, c.p.hdrFlash, (1 - t / 0.35) * 0.9);
       }
+    } else if (f.kind === 'fireTongue') {
+      const alpha = Math.max(0, (1 - t * t) * 0.92);
+      const scaleR = (f.radius ?? 18) * (0.7 + t * 0.65);
+      c.p.hdrFlameTongue.setAlphaf(alpha);
+      canvas.save();
+      canvas.translate(f.x, f.y);
+      canvas.rotate(((f.angle ?? 0) * 180) / Math.PI, 0, 0);
+      canvas.scale(scaleR * 1.45, scaleR * 0.58);
+      canvas.drawPath(c.flameTonguePath, c.p.hdrFlameTongue);
+      canvas.restore();
+      c.p.hdrFlameTongue.setAlphaf(1);
+    } else if (f.kind === 'waterGeyser') {
+      const rad = (f.radius ?? 16) * (0.7 + t * 1.15);
+      drawRadialCircle(canvas, f.x, f.y, rad, c.p.hdrWaterPlume, Math.max(0, (1 - t * 0.9) * 0.88));
     } else if (f.kind === 'groundSmoke') {
-      const alpha = Math.max(0, (1 - t) * 0.72);
-      c.p.groundSmoke.setAlphaf(alpha);
-      const rad = (f.radius ?? 14) * (1 + t * 1.4);
-      canvas.drawCircle(f.x, f.y, rad, c.p.groundSmoke);
+      const rad = (f.radius ?? 16) * (0.85 + t * 1.25);
+      // Early smoke catches orange firelight underneath, cooling into dense charcoal cloud
+      if (t < 0.48) {
+        drawRadialCircle(canvas, f.x, f.y, rad, c.p.hdrLitSmoke, Math.max(0, (1 - t / 0.48) * 0.85));
+      }
+      drawRadialCircle(canvas, f.x, f.y, rad * 1.05, c.p.hdrSmokeCloud, Math.max(0, (1 - t) * 0.78));
     } else if (f.kind === 'shockwave') {
-      const alpha = Math.max(0, (1 - t) * 0.7);
-      c.p.shield.setAlphaf(alpha);
-      const rad = 14 + t * (f.radius ?? 100);
-      canvas.drawCircle(f.x, f.y, rad, c.p.shield);
-      c.p.shield.setAlphaf(0.8);
+      const alpha = Math.max(0, (1 - t) * 0.85);
+      c.p.blastRingWarm.setAlphaf(alpha);
+      const rad = 14 + t * (f.radius ?? 110);
+      canvas.drawCircle(f.x, f.y, rad, c.p.blastRingWarm);
+      c.p.blastRingWarm.setAlphaf(1);
+      c.p.blastRingOuter.setAlphaf(Math.max(0, (1 - t * 1.1) * 0.6));
+      canvas.drawCircle(f.x, f.y, 8 + t * ((f.radius ?? 110) * 0.75), c.p.blastRingOuter);
+      c.p.blastRingOuter.setAlphaf(1);
     } else if (f.kind === 'jetPart') {
       const alpha = Math.max(0, 1 - t * 0.78);
       const size = (f.radius ?? 6) * (1 - t * 0.25);
@@ -2897,16 +3072,18 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       canvas.drawLine(tailX, tailY, f.x, f.y, c.p.sparkStreak);
       canvas.drawCircle(f.x, f.y, 2.8 * (1 - t * 0.5), c.p.spark);
     } else if (f.kind === 'smokePuff') {
-      const alpha = Math.max(0, (1 - t) * 0.45);
-      c.p.fxSmoke.setAlphaf(alpha);
-      const rad = (f.radius ?? 10) * (1 + t * 1.6);
-      canvas.drawCircle(f.x, f.y, rad, c.p.fxSmoke);
+      const rad = (f.radius ?? 11) * (0.85 + t * 1.35);
+      if (t < 0.42) {
+        drawRadialCircle(canvas, f.x, f.y, rad, c.p.hdrLitSmoke, Math.max(0, (1 - t / 0.42) * 0.75));
+      }
+      drawRadialCircle(canvas, f.x, f.y, rad * 1.05, c.p.hdrSmokeCloud, Math.max(0, (1 - t) * 0.62));
     } else if (f.kind === 'fireEmber') {
       const alpha = Math.max(0, 1 - t);
-      c.p.fx.setAlphaf(alpha * 0.85);
-      canvas.drawCircle(f.x, f.y, (f.radius ?? 5) * (1 - t * 0.35), c.p.fx);
+      const r = (f.radius ?? 5) * (1 - t * 0.3);
+      drawRadialCircle(canvas, f.x, f.y, r * 2.1, c.p.hdrFireball, alpha * 0.92);
       c.p.spark.setAlphaf(alpha);
-      canvas.drawCircle(f.x, f.y, (f.radius ?? 5) * 0.35, c.p.spark);
+      canvas.drawCircle(f.x, f.y, r * 0.38, c.p.spark);
+      c.p.spark.setAlphaf(1);
     } else if (f.kind === 'dmgText' && f.text) {
       const alpha = Math.max(0, 1 - (t * t));
       const font = c.smallFont;
@@ -2917,53 +3094,56 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       canvas.drawText(f.text, f.x - tw / 2 + 1, f.y + 1, c.p.textShadow, font);
       canvas.drawText(f.text, f.x - tw / 2, f.y, pText, font);
     } else {
-      // Sky Force Reloaded cinematic fireball explosion
+      // High-graphics volumetric radial-gradient fireball explosion
       const big = f.kind === 'boom' ? 1 : 0.55;
-      const baseR = 28 * big;
+      const baseR = 30 * big;
+      const fireR = baseR * (0.85 + t * 0.65);
 
-      // Phase 0-0.15: Initial white-hot flash
-      if (t < 0.15) {
-        const flashT = t / 0.15;
-        c.p.boomFlash.setAlphaf((1 - flashT) * 0.7);
-        canvas.drawCircle(f.x, f.y, baseR * (1.8 + flashT * 1.2) * big, c.p.boomFlash);
+      // 1) Wide fiery HDR bloom / atmosphere illumination halo
+      drawRadialCircle(canvas, f.x, f.y, (baseR * 3.8 + t * 55) * big, c.p.hdrGlowHalo, Math.max(0, (1 - t * 0.85) * 0.9));
+
+      // 2) Initial blinding plasma flash (0..0.22)
+      if (t < 0.22) {
+        const flashT = t / 0.22;
+        drawRadialCircle(canvas, f.x, f.y, baseR * (2.2 + flashT * 1.4), c.p.hdrFlash, (1 - flashT) * 0.95);
       }
 
-      // Heat distortion bloom (wide red-tinted area, fades slowly)
-      c.p.boomHeatDistort.setAlphaf(Math.max(0, (1 - t * 0.7) * 0.22));
-      canvas.drawCircle(f.x, f.y, (baseR * 3.5 + t * 60) * big, c.p.boomHeatDistort);
+      // 3) Asymmetric billowing fire-lit & dark charcoal smoke collar behind the core
+      const smokeR = (baseR * 1.45 + t * 48) * big;
+      if (t > 0.08) {
+        const smokeAlpha = Math.max(0, (1 - t) * Math.min(1, (t - 0.08) * 6));
+        for (let si = 0; si < 4; si++) {
+          const sa = (si / 4) * Math.PI * 2 + f.y * 0.08 + t * 0.4;
+          const sDist = fireR * 0.42;
+          const sx = f.x + Math.cos(sa) * sDist;
+          const sy = f.y + Math.sin(sa) * sDist;
+          drawRadialCircle(
+            canvas,
+            sx,
+            sy,
+            smokeR * (0.72 + (si % 2) * 0.16),
+            t < 0.5 ? c.p.hdrLitSmoke : c.p.hdrSmokeCloud,
+            smokeAlpha * 0.72,
+          );
+        }
+      }
 
-      // Outer smoke ring expanding (dark soot halo)
-      c.p.boomSmokeRing.setAlphaf(Math.max(0, (1 - t) * 0.5));
-      canvas.drawCircle(f.x, f.y, (baseR * 1.6 + t * 55) * big, c.p.boomSmokeRing);
-
-      // Multi-lobed fire mass: 5 overlapping fireballs for organic shape
-      const lobeAlpha = Math.max(0, (1 - t * t) * 0.92);
-      const fireR = baseR * (0.9 + t * 0.5);
-      for (let li = 0; li < 5; li++) {
-        const lobeAngle = (li / 5) * Math.PI * 2 + f.x * 0.1;
-        const lobeDist = fireR * 0.35 * (1 - t * 0.3);
+      // 4) Multi-lobed HDR radial-gradient fire mass (organic billowing shape, zero flat edges)
+      const lobeAlpha = Math.max(0, (1 - t * t) * 0.95);
+      for (let li = 0; li < 6; li++) {
+        const lobeAngle = (li / 6) * Math.PI * 2 + f.x * 0.11;
+        const lobeDist = fireR * (0.34 + (li % 2) * 0.1) * (0.65 + t * 0.45);
         const lx = f.x + Math.cos(lobeAngle) * lobeDist;
         const ly = f.y + Math.sin(lobeAngle) * lobeDist;
-        const lr = fireR * (0.7 + (li % 3) * 0.1);
-
-        // Dark red outer flame
-        c.p.boomFireOuter.setAlphaf(lobeAlpha * 0.85);
-        canvas.drawCircle(lx, ly, lr, c.p.boomFireOuter);
-        // Orange mid flame
-        c.p.boomFireMid.setAlphaf(lobeAlpha * 0.9);
-        canvas.drawCircle(lx, ly, lr * 0.72, c.p.boomFireMid);
-        // Yellow inner flame
-        c.p.boomFireInner.setAlphaf(lobeAlpha * 0.85);
-        canvas.drawCircle(lx, ly, lr * 0.45, c.p.boomFireInner);
+        const lr = fireR * (0.72 + (li % 3) * 0.14);
+        drawRadialCircle(canvas, lx, ly, lr, c.p.hdrFireball, lobeAlpha * 0.86);
       }
 
-      // Central white-hot plasma core
-      if (t < 0.6) {
-        const coreAlpha = Math.max(0, (1 - t / 0.6) * 0.98);
-        c.p.boomFireCore.setAlphaf(coreAlpha * 0.9);
-        canvas.drawCircle(f.x, f.y, fireR * 0.55, c.p.boomFireCore);
-        c.p.boomCoreWhite.setAlphaf(coreAlpha * 0.85);
-        canvas.drawCircle(f.x, f.y, fireR * 0.28, c.p.boomCoreWhite);
+      // 5) Central white-hot detonation core
+      if (t < 0.58) {
+        const coreAlpha = Math.max(0, (1 - t / 0.58) * 0.98);
+        drawRadialCircle(canvas, f.x, f.y, fireR * 0.92, c.p.hdrFireball, coreAlpha);
+        drawRadialCircle(canvas, f.x, f.y, fireR * 0.52, c.p.hdrFlash, coreAlpha * 0.95);
       }
 
       // Flying ember sparks radiating outward
