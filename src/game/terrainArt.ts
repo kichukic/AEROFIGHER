@@ -94,6 +94,7 @@ interface TreeSprite {
   src: SkRect;
 }
 let treeSprites: TreeSprite[] | null = null;
+let grassTileSprite: TreeSprite | null = null;
 let treeSpriteLoading = false;
 
 async function decodeTreeSprite(mod: number): Promise<TreeSprite | null> {
@@ -122,6 +123,14 @@ export function warmTreeSprite(): void {
       treeSprites = loaded;
       // Force re-rasterization of cached terrain tree layer with the loaded PNG sprites
       for (const k of Object.keys(treesImgCache)) delete treesImgCache[k];
+    })
+    .catch(() => {});
+
+  decodeTreeSprite(require('../../assets/ground_grass.jpg'))
+    .then((tile) => {
+      if (!tile) return;
+      grassTileSprite = tile;
+      for (const k of Object.keys(groundImgCache)) delete groundImgCache[k];
     })
     .catch(() => {});
 }
@@ -158,7 +167,7 @@ export function warmTerrainCache(mapId: MapId, arenaW: number, arenaH: number, p
   const terrain = getTerrain(mapId, arenaW, arenaH);
   if (!(key in groundImgCache)) {
     groundImgCache[key] = rasterizeToImage(arenaW, arenaH, TERRAIN_RASTER_SCALE, (c) =>
-      drawGroundTerrain(c, terrain, ALWAYS_VISIBLE, palette, mapId),
+      drawGroundTerrain(c, terrain, ALWAYS_VISIBLE, palette, mapId, arenaW, arenaH),
     );
   }
   if (!(key in treesImgCache)) {
@@ -185,7 +194,7 @@ export function drawCachedGround(
   const terrain = getTerrain(mapId, arenaW, arenaH);
   if (!(key in groundImgCache)) {
     groundImgCache[key] = rasterizeToImage(arenaW, arenaH, TERRAIN_RASTER_SCALE, (c) =>
-      drawGroundTerrain(c, terrain, ALWAYS_VISIBLE, palette, mapId),
+      drawGroundTerrain(c, terrain, ALWAYS_VISIBLE, palette, mapId, arenaW, arenaH),
     );
   }
   const img = groundImgCache[key];
@@ -198,7 +207,7 @@ export function drawCachedGround(
       true,
     );
   } else {
-    drawGroundTerrain(canvas, terrain, visible, palette, mapId);
+    drawGroundTerrain(canvas, terrain, visible, palette, mapId, arenaW, arenaH);
   }
 }
 
@@ -477,8 +486,31 @@ export function drawGroundTerrain(
   visible: (x: number, y: number, pad: number) => boolean,
   palette: MapPalette,
   mapId: MapId,
+  arenaW = 3600,
+  arenaH = 2200,
 ) {
   const p = getPaints();
+
+  // Base tiled grass ground texture across Farmland valley
+  const hasGrass = mapId === 'farmland' && grassTileSprite !== null;
+  if (hasGrass && grassTileSprite) {
+    const tileSz = 420;
+    const cols = Math.ceil(arenaW / tileSz);
+    const rows = Math.ceil(arenaH / tileSz);
+    const half = tileSz / 2;
+    for (let ty = 0; ty < rows; ty++) {
+      for (let tx = 0; tx < cols; tx++) {
+        const cx = tx * tileSz + half;
+        const cy = ty * tileSz + half;
+        if (!visible(cx, cy, tileSz)) continue;
+        canvas.save();
+        canvas.translate(cx, cy);
+        canvas.scale((tx % 2 === 0 ? 1 : -1) * half, (ty % 2 === 0 ? 1 : -1) * half);
+        canvas.drawImageRect(grassTileSprite.img, grassTileSprite.src, TREE_UNIT_DST, p.treeSpriteCanopy, true);
+        canvas.restore();
+      }
+    }
+  }
 
   // 0. Ocean Reef Shoals & Naval Battle Platforms (Sky Force Naval Theater)
   if (terrain.shoals && terrain.shoals.length > 0) {
@@ -535,8 +567,14 @@ export function drawGroundTerrain(
     if (!visible(f.x + f.w / 2, f.y + f.h / 2, Math.max(f.w, f.h))) continue;
     const rect = Skia.XYWHRect(f.x, f.y, f.w, f.h);
 
-    // Farmland / countryside: rich agricultural crop quilt
-    canvas.drawRect(rect, p.crops[f.crop]);
+    // Farmland / countryside: blend agricultural crop tints over textured meadow grass
+    const fieldPaint = p.crops[f.crop];
+    if (hasGrass) {
+      const tintA = f.crop === 'pasture' ? 0.18 : f.crop === 'fallow' ? 0.28 : f.crop === 'plowed' ? 0.65 : 0.56;
+      fieldPaint.setAlphaf(tintA);
+    }
+    canvas.drawRect(rect, fieldPaint);
+    fieldPaint.setAlphaf(1);
 
     // Furrows / tractor lines
     if (f.furrowDir === 'h') {
