@@ -53,6 +53,7 @@ export const ROLL_DURATION = 0.38;
 export const ROLL_COOLDOWN = 4.0;
 export const REARM_DURATION = 5.0;
 export const REARM_MISSILES = 10;
+export const REARM_DAMAGE_MULT = 0.15; // 85% damage reduction while landed & refilling missiles on runway
 export const DASH_TIME = 1.2;
 export const DASH_MULT = 1.75;
 export const FLARE_TIME = 1.5;
@@ -327,17 +328,18 @@ function triggerBarrelRoll(w: World, p: Plane): void {
   w.events.push({ t: 'special', id: p.id, kind: 'dash', x: p.x, y: p.y });
 }
 
-function damage(w: World, victim: Plane, amount: number, killerId: string | null, weapon: Weapon): void {
-  if (!victim.alive) return;
-  if (weapon !== 'zone' && (w.time < victim.shieldUntil || w.time < victim.spawnProtectUntil)) return;
-  victim.hp -= amount;
+function damage(w: World, victim: Plane, amount: number, killerId: string | null, weapon: Weapon): number {
+  if (!victim.alive) return 0;
+  if (weapon !== 'zone' && (w.time < victim.shieldUntil || w.time < victim.spawnProtectUntil)) return 0;
+  const applied = victim.landing && weapon !== 'zone' ? amount * REARM_DAMAGE_MULT : amount;
+  victim.hp -= applied;
   victim.hitFlashUntil = w.time + 0.12;
   if (victim.hp > 0) {
     // Auto evasive barrel roll when taking enemy weapon fire (breaks locks & dodges follow-up burst)
-    if ((weapon === 'gun' || weapon === 'missile' || weapon === 'flak') && (victim.rollCd ?? 0) <= 0 && w.time >= (victim.stunUntil ?? 0)) {
+    if (!victim.landing && (weapon === 'gun' || weapon === 'missile' || weapon === 'flak') && (victim.rollCd ?? 0) <= 0 && w.time >= (victim.stunUntil ?? 0)) {
       triggerBarrelRoll(w, victim);
     }
-    return;
+    return applied;
   }
   victim.hp = 0;
   victim.alive = false;
@@ -409,6 +411,7 @@ function damage(w: World, victim: Plane, amount: number, killerId: string | null
   }
 
   w.events.push({ t: 'kill', killer: killer && killer !== victim ? killer.id : null, victim: victim.id, weapon });
+  return applied;
 }
 
 /** Speed multiplier from boost / dash / flag carrying / bird-strike slowdown. */
@@ -931,17 +934,19 @@ function stepProjectiles(w: World, dt: number): void {
       const r = PLANES[p.type].radius;
       if (dist2(b.x, b.y, p.x, p.y) <= r * r) {
         const isShielded = w.time < p.shieldUntil || w.time < p.spawnProtectUntil;
-        damage(w, p, b.dmg, b.owner, b.flak ? 'flak' : 'gun');
-        // Critical hit chance: impair turning or speed briefly
-        if (rnd(w) < 0.22) {
+        const appliedDmg = damage(w, p, b.dmg, b.owner, b.flak ? 'flak' : 'gun');
+        // Critical hit chance: impair turning or speed briefly (skipped while landed)
+        if (!p.landing && rnd(w) < 0.22) {
           if (rnd(w) < 0.5) p.critSpeedUntil = w.time + 2.2;
           else p.critTurnUntil = w.time + 2.2;
         }
         // Kinetic micro-impulse from projectile impact
         const bSpd = Math.hypot(b.vx, b.vy) || 1;
-        p.vx = (p.vx ?? 0) + (b.vx / bSpd) * 16;
-        p.vy = (p.vy ?? 0) + (b.vy / bSpd) * 16;
-        w.events.push({ t: 'hit', x: b.x, y: b.y, dmg: b.dmg, victim: p.id, attacker: b.owner, shielded: isShielded, dirX: b.vx / bSpd, dirY: b.vy / bSpd });
+        if (!p.landing) {
+          p.vx = (p.vx ?? 0) + (b.vx / bSpd) * 16;
+          p.vy = (p.vy ?? 0) + (b.vy / bSpd) * 16;
+        }
+        w.events.push({ t: 'hit', x: b.x, y: b.y, dmg: appliedDmg, victim: p.id, attacker: b.owner, shielded: isShielded, dirX: b.vx / bSpd, dirY: b.vy / bSpd });
         (b.hitIds ??= []).push(p.id as any);
         const ownerPlane = planes.find((pp) => pp.id === b.owner);
         const railgun = !!ownerPlane && w.time < (ownerPlane.railgunUntil ?? 0);
@@ -1055,18 +1060,20 @@ function stepProjectiles(w: World, dt: number): void {
       if (dist2(m.x, m.y, p.x, p.y) <= r * r) {
         const dmg = MISSILE_DAMAGE;
         const isShielded = w.time < p.shieldUntil || w.time < p.spawnProtectUntil;
-        damage(w, p, dmg, m.owner, 'missile');
-        // Critical hit: missile impact impairs speed
-        p.critSpeedUntil = w.time + 3.0;
-        p.speed *= 0.88; // shockwave impact slows victim momentarily
-        // Heavy kinetic knockback impulse pushing along missile velocity vector
-        const pushImpulse = 140;
-        p.vx = (p.vx ?? 0) + Math.cos(m.angle) * pushImpulse;
-        p.vy = (p.vy ?? 0) + Math.sin(m.angle) * pushImpulse;
-        // Explosive blast jolt rocks the aircraft wings
-        const joltDir = Math.sin(m.angle - p.angle) >= 0 ? 0.75 : -0.75;
-        p.bank = clamp((p.bank ?? 0) + joltDir, -1, 1);
-        w.events.push({ t: 'hit', x: m.x, y: m.y, dmg, victim: p.id, attacker: m.owner, shielded: isShielded, dirX: Math.cos(m.angle), dirY: Math.sin(m.angle) });
+        const appliedDmg = damage(w, p, dmg, m.owner, 'missile');
+        if (!p.landing) {
+          // Critical hit: missile impact impairs speed
+          p.critSpeedUntil = w.time + 3.0;
+          p.speed *= 0.88; // shockwave impact slows victim momentarily
+          // Heavy kinetic knockback impulse pushing along missile velocity vector
+          const pushImpulse = 140;
+          p.vx = (p.vx ?? 0) + Math.cos(m.angle) * pushImpulse;
+          p.vy = (p.vy ?? 0) + Math.sin(m.angle) * pushImpulse;
+          // Explosive blast jolt rocks the aircraft wings
+          const joltDir = Math.sin(m.angle - p.angle) >= 0 ? 0.75 : -0.75;
+          p.bank = clamp((p.bank ?? 0) + joltDir, -1, 1);
+        }
+        w.events.push({ t: 'hit', x: m.x, y: m.y, dmg: appliedDmg, victim: p.id, attacker: m.owner, shielded: isShielded, dirX: Math.cos(m.angle), dirY: Math.sin(m.angle) });
         w.events.push({ t: 'explode', x: m.x, y: m.y, big: false });
         hit = true;
         break;

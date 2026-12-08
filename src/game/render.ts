@@ -2693,6 +2693,10 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     const pose = s.pose(p);
     const frac = Math.min(1, p.rearmProgress / REARM_DURATION);
     const r = PLANES[p.type].radius + 14;
+    // Faint runway defensive armor ring while rearming
+    c.p.shield.setAlphaf(0.32);
+    canvas.drawCircle(pose.x, pose.y, r + 4, c.p.shield);
+    c.p.shield.setAlphaf(0.8);
     const steps = Math.max(1, Math.round(frac * 24));
     for (let i = 0; i < steps; i++) {
       const a0 = -Math.PI / 2 + (i / 24) * Math.PI * 2;

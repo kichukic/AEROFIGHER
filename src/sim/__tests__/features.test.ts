@@ -1,5 +1,5 @@
 /// <reference types="jest" />
-import { configFor, createClouds, createWorld, findAutoFireTarget, findLockTarget, getRunway, REARM_MISSILES, step, DT, FLAG_RETURN_TIME } from '../world';
+import { configFor, createClouds, createWorld, findAutoFireTarget, findLockTarget, getRunway, REARM_DAMAGE_MULT, REARM_MISSILES, step, DT, FLAG_RETURN_TIME } from '../world';
 import { botInput } from '../bots';
 import { IDLE_INPUT, Input, MapId, PlayerSlot, World } from '../types';
 import { PLANES, SPECIALS } from '../planes';
@@ -453,12 +453,14 @@ describe('landing track missile refill', () => {
     expect(a.rearmProgress!).toBeGreaterThan(2.0);
     expect(a.missiles).toBe(0);
 
-    // Enemy shoots landed plane -> damage applies (vulnerable while rearming)
+    // Enemy shoots landed plane -> damage applies at greatly reduced REARM_DAMAGE_MULT
     b.x = a.x + 150;
     b.y = a.y;
     const hpBefore = a.hp;
     for (let i = 0; i < 15; i++) step(w, { a: go({ aim: null, throttle: 0.3 }), b: go({ aim: Math.PI, fire: true }) });
-    expect(a.hp).toBeLessThan(hpBefore);
+    const landedDmg = hpBefore - a.hp;
+    expect(landedDmg).toBeGreaterThan(0);
+    expect(landedDmg).toBeLessThan(PLANES.fighter.bulletDamage);
 
     // Finish remaining time up to 5s -> refills to 10 missiles
     for (let i = 0; i < 80 && a.missiles < REARM_MISSILES; i++) {
@@ -466,6 +468,37 @@ describe('landing track missile refill', () => {
     }
     expect(a.missiles).toBe(REARM_MISSILES);
     expect(a.landing).toBe(false);
+  });
+
+  test('damage taken while rearming is much lower than while airborne', () => {
+    const wLand = createWorld(configFor('ffa', 'farmland'), two('fighter', 'fighter'));
+    park(wLand);
+    const rw = getRunway(wLand.config);
+    const aL = wLand.planes[0];
+    const bL = wLand.planes[1];
+    aL.x = rw.x - 100;
+    aL.y = rw.y;
+    aL.angle = rw.angle;
+    aL.missiles = 0;
+    for (let i = 0; i < 15; i++) step(wLand, { a: go({ aim: null, throttle: 0.3 }) });
+    bL.x = aL.x + 120;
+    bL.y = aL.y;
+    const hpLandBefore = aL.hp;
+    for (let i = 0; i < 12; i++) step(wLand, { a: go({ aim: null, throttle: 0.3 }), b: go({ aim: Math.PI, fire: true }) });
+    const landedLoss = hpLandBefore - aL.hp;
+
+    const wAir = createWorld(configFor('ffa', 'farmland'), two('fighter', 'fighter'));
+    park(wAir);
+    const aA = wAir.planes[0];
+    const bA = wAir.planes[1];
+    bA.x = aA.x + 120;
+    bA.y = aA.y;
+    const hpAirBefore = aA.hp;
+    for (let i = 0; i < 12; i++) step(wAir, { b: go({ aim: Math.PI, fire: true }) });
+    const airLoss = hpAirBefore - aA.hp;
+
+    expect(landedLoss).toBeGreaterThan(0);
+    expect(landedLoss).toBeLessThan(airLoss * (REARM_DAMAGE_MULT + 0.1));
   });
 
   test('pushing stick off aborts landing and resets progress', () => {
