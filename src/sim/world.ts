@@ -43,7 +43,7 @@ export const MISSILE_LOCK_RANGE = 1000;
 export const SEEKER_MAX_OFF_BORESIGHT = 1.05; // ~60° max seeker gimbal angle; exceeding breaks lock
 export const PICKUP_RADIUS = 24;
 export const PICKUP_INTERVAL = 6;
-export const MAX_PICKUPS = 5;
+export const MAX_PICKUPS = 8;
 export const CRATE_INTERVAL = 25;
 export const SHIELD_TIME = 6;
 export const BOOST_TIME = 5;
@@ -98,9 +98,9 @@ export function getRunway(config: MatchConfig, time = 0): RunwayDef {
   if (config.map === 'ocean') {
     const cx = config.arenaW * 0.48;
     const cy = config.arenaH * 0.48;
-    const rx = 420;
-    const ry = 240;
-    const omega = 0.045;
+    const rx = config.arenaW * 0.13;
+    const ry = config.arenaH * 0.12;
+    const omega = 0.026;
     const theta = time * omega;
     const vx = -Math.sin(theta) * rx * omega;
     const vy = Math.cos(theta) * ry * omega;
@@ -123,11 +123,13 @@ export function getRunway(config: MatchConfig, time = 0): RunwayDef {
 
 export function getCarrierVelocity(config: MatchConfig, time = 0): { vx: number; vy: number } {
   if (config.map !== 'ocean') return { vx: 0, vy: 0 };
-  const omega = 0.045;
+  const rx = config.arenaW * 0.13;
+  const ry = config.arenaH * 0.12;
+  const omega = 0.026;
   const theta = time * omega;
   return {
-    vx: -Math.sin(theta) * 420 * omega,
-    vy: Math.cos(theta) * 240 * omega,
+    vx: -Math.sin(theta) * rx * omega,
+    vy: Math.cos(theta) * ry * omega,
   };
 }
 
@@ -148,28 +150,28 @@ export interface MapHazard {
 export function getMapHazards(config: MatchConfig, time: number): MapHazard[] {
   const { arenaW: W, arenaH: H, map } = config;
   if (map === 'farmland') {
-    const t1 = time * 0.14;
-    const t2 = time * 0.11 + 2.4;
-    const tc = time * 0.075;
-    const x1 = W * 0.36 + Math.cos(t1) * 520;
-    const y1 = H * 0.34 + Math.sin(t1 * 1.3) * 280;
-    const x2 = W * 0.68 + Math.sin(t2) * 460;
-    const y2 = H * 0.62 + Math.cos(t2 * 1.2) * 260;
+    const t1 = time * 0.11;
+    const t2 = time * 0.09 + 2.4;
+    const tc = time * 0.065;
+    const x1 = W * 0.34 + Math.cos(t1) * (W * 0.13);
+    const y1 = H * 0.34 + Math.sin(t1 * 1.3) * (H * 0.12);
+    const x2 = W * 0.68 + Math.sin(t2) * (W * 0.13);
+    const y2 = H * 0.62 + Math.cos(t2 * 1.2) * (H * 0.12);
     const c1 = (time % 4.2) / 4.2;
     const c2 = ((time + 2.1) % 4.2) / 4.2;
     return [
       { id: 1, kind: 'thunderstorm', x: x1, y: y1, r: 195, innerR: 62, vx: -Math.sin(t1) * 70, vy: Math.cos(t1 * 1.3) * 48, charge: c1, striking: c1 > 0.93 },
       { id: 2, kind: 'thunderstorm', x: x2, y: y2, r: 195, innerR: 62, vx: Math.cos(t2) * 58, vy: -Math.sin(t2 * 1.2) * 44, charge: c2, striking: c2 > 0.93 },
       // Roaming Farmland Dusty Super-Tornado sweeping the central valleys (clear of runways)
-      { id: 3, kind: 'cyclone', x: W * 0.5 + Math.cos(tc) * 480, y: H * 0.5 + Math.sin(tc * 1.55) * 240, r: 175, innerR: 42, vx: 1, vy: 0, charge: (time * 0.35) % 1, striking: false },
+      { id: 3, kind: 'cyclone', x: W * 0.5 + Math.cos(tc) * (W * 0.13), y: H * 0.5 + Math.sin(tc * 1.55) * (H * 0.11), r: 175, innerR: 42, vx: 1, vy: 0, charge: (time * 0.35) % 1, striking: false },
     ];
   }
   // Compact Ocean Supercell Waterspout Tornadoes sweeping sea lanes
-  const c1 = time * 0.095;
-  const c2 = time * 0.085 + 3.1;
+  const c1 = time * 0.075;
+  const c2 = time * 0.068 + 3.1;
   return [
-    { id: 1, kind: 'cyclone', x: W * 0.34 + Math.cos(c1) * 320, y: H * 0.32 + Math.sin(c1) * 210, r: 185, innerR: 44, vx: 1, vy: 0, charge: (time * 0.4) % 1, striking: false },
-    { id: 2, kind: 'cyclone', x: W * 0.66 + Math.sin(c2) * 320, y: H * 0.68 + Math.cos(c2) * 210, r: 185, innerR: 44, vx: -1, vy: 0, charge: ((time + 1.2) * 0.4) % 1, striking: false },
+    { id: 1, kind: 'cyclone', x: W * 0.34 + Math.cos(c1) * (W * 0.11), y: H * 0.32 + Math.sin(c1) * (H * 0.10), r: 185, innerR: 44, vx: 1, vy: 0, charge: (time * 0.4) % 1, striking: false },
+    { id: 2, kind: 'cyclone', x: W * 0.66 + Math.sin(c2) * (W * 0.11), y: H * 0.68 + Math.cos(c2) * (H * 0.10), r: 185, innerR: 44, vx: -1, vy: 0, charge: ((time + 1.2) * 0.4) % 1, striking: false },
   ];
 }
 
@@ -177,18 +179,22 @@ function createStructures(config: MatchConfig): MapStructure[] {
   const { arenaW: W, arenaH: H, map } = config;
   if (map === 'farmland') {
     return [
-      { id: 1, kind: 'aa_bunker', x: W * 0.22, y: H * 0.28, r: 28, hp: 70, maxHp: 70, fireCd: 1.8, respawnAt: 0 },
-      { id: 2, kind: 'aa_bunker', x: W * 0.78, y: H * 0.28, r: 28, hp: 70, maxHp: 70, fireCd: 2.4, respawnAt: 0 },
-      { id: 3, kind: 'fuel_silo', x: W * 0.24, y: H * 0.74, r: 26, hp: 55, maxHp: 55, fireCd: 0, respawnAt: 0 },
-      { id: 4, kind: 'fuel_silo', x: W * 0.76, y: H * 0.74, r: 26, hp: 55, maxHp: 55, fireCd: 0, respawnAt: 0 },
-      { id: 5, kind: 'radar_tower', x: W * 0.5, y: H * 0.23, r: 28, hp: 65, maxHp: 65, fireCd: 0, respawnAt: 0 },
+      { id: 1, kind: 'aa_bunker', x: W * 0.2, y: H * 0.26, r: 28, hp: 70, maxHp: 70, fireCd: 1.8, respawnAt: 0 },
+      { id: 2, kind: 'aa_bunker', x: W * 0.8, y: H * 0.26, r: 28, hp: 70, maxHp: 70, fireCd: 2.4, respawnAt: 0 },
+      { id: 3, kind: 'fuel_silo', x: W * 0.22, y: H * 0.74, r: 26, hp: 55, maxHp: 55, fireCd: 0, respawnAt: 0 },
+      { id: 4, kind: 'fuel_silo', x: W * 0.78, y: H * 0.74, r: 26, hp: 55, maxHp: 55, fireCd: 0, respawnAt: 0 },
+      { id: 5, kind: 'radar_tower', x: W * 0.5, y: H * 0.2, r: 28, hp: 65, maxHp: 65, fireCd: 0, respawnAt: 0 },
+      { id: 6, kind: 'aa_bunker', x: W * 0.5, y: H * 0.84, r: 28, hp: 70, maxHp: 70, fireCd: 3.0, respawnAt: 0 },
+      { id: 7, kind: 'fuel_silo', x: W * 0.36, y: H * 0.46, r: 26, hp: 55, maxHp: 55, fireCd: 0, respawnAt: 0 },
     ];
   }
   return [
-    { id: 1, kind: 'oil_rig', x: W * 0.18, y: H * 0.28, r: 38, hp: 90, maxHp: 90, fireCd: 0, respawnAt: 0 },
-    { id: 2, kind: 'oil_rig', x: W * 0.82, y: H * 0.72, r: 38, hp: 90, maxHp: 90, fireCd: 0, respawnAt: 0 },
-    { id: 3, kind: 'cruiser_sam', x: W * 0.24, y: H * 0.78, r: 34, hp: 85, maxHp: 85, fireCd: 2.2, respawnAt: 0, vx: 28, vy: 0, angle: 0 },
-    { id: 4, kind: 'cruiser_sam', x: W * 0.76, y: H * 0.22, r: 34, hp: 85, maxHp: 85, fireCd: 2.8, respawnAt: 0, vx: -28, vy: 0, angle: Math.PI },
+    { id: 1, kind: 'oil_rig', x: W * 0.16, y: H * 0.26, r: 38, hp: 90, maxHp: 90, fireCd: 0, respawnAt: 0 },
+    { id: 2, kind: 'oil_rig', x: W * 0.84, y: H * 0.74, r: 38, hp: 90, maxHp: 90, fireCd: 0, respawnAt: 0 },
+    { id: 3, kind: 'cruiser_sam', x: W * 0.22, y: H * 0.78, r: 34, hp: 85, maxHp: 85, fireCd: 2.2, respawnAt: 0, vx: 28, vy: 0, angle: 0 },
+    { id: 4, kind: 'cruiser_sam', x: W * 0.78, y: H * 0.22, r: 34, hp: 85, maxHp: 85, fireCd: 2.8, respawnAt: 0, vx: -28, vy: 0, angle: Math.PI },
+    { id: 5, kind: 'oil_rig', x: W * 0.5, y: H * 0.18, r: 38, hp: 90, maxHp: 90, fireCd: 0, respawnAt: 0 },
+    { id: 6, kind: 'cruiser_sam', x: W * 0.5, y: H * 0.82, r: 34, hp: 85, maxHp: 85, fireCd: 3.1, respawnAt: 0, vx: 24, vy: 0, angle: 0 },
   ];
 }
 
@@ -222,9 +228,9 @@ export function createClouds(config: MatchConfig): Cloud[] {
   let s = 1337;
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const density = MAPS[config.map]?.cloudDensity ?? 0.05;
-  // Restrained cloud count (2 to 5 max) so the sky remains open, tactical, and clean
+  // Restrained cloud count (2 to 8 max) so even the extended sky stays open and tactical
   const rawN = Math.round(((config.arenaW * config.arenaH) / 100000) * density);
-  const n = Math.max(2, Math.min(5, rawN));
+  const n = Math.max(2, Math.min(8, rawN));
   for (let i = 0; i < n; i++) {
     out.push({
       x: 350 + rnd() * (config.arenaW - 700),
@@ -237,7 +243,7 @@ export function createClouds(config: MatchConfig): Cloud[] {
 
 function createBirds(config: MatchConfig, seed: number): Bird[] {
   let s = (seed ^ 0x51f29a) >>> 0;
-  const count = 14;
+  const count = Math.max(14, Math.min(36, Math.round((config.arenaW * config.arenaH) / 1000000)));
   const birds: Bird[] = [];
   for (let i = 0; i < count; i++) {
     const [r1, s1] = rand(s);
@@ -1292,7 +1298,7 @@ const CRATE_PERKS: AirDropPerk[] = ['twin_vulcan', 'energy_shield', 'cluster_mis
 
 function stepCrates(w: World, dt: number): void {
   w.crates = w.crates ?? [];
-  if (w.time >= w.nextCrateAt && w.crates.length < 2) {
+  if (w.time >= w.nextCrateAt && w.crates.length < 3) {
     w.nextCrateAt = w.time + CRATE_INTERVAL + rnd(w) * 10;
     const perk = CRATE_PERKS[Math.floor(rnd(w) * CRATE_PERKS.length)];
     const x = 300 + rnd(w) * (w.config.arenaW - 600);
@@ -1548,7 +1554,7 @@ function stepBirds(w: World, dt: number): void {
     else if (b.y > arenaH - 60) { b.y = arenaH - 60; b.vy = -Math.abs(b.vy); }
 
     for (const p of w.planes) {
-      if (!p.alive) continue;
+      if (!p.alive || p.landing || isOnRunway(p, getRunway(w.config, w.time), 24)) continue;
       const st = PLANES[p.type];
       const hitR = st.radius + b.size * 0.65;
       if (dist2(p.x, p.y, b.x, b.y) <= hitR * hitR) {

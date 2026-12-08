@@ -217,18 +217,24 @@ function rasterizeToImage(
   return surface.makeImageSnapshot();
 }
 
+function safeRasterScale(width: number, height: number): number {
+  const maxDim = Math.max(width, height, 1);
+  return Math.min(TERRAIN_RASTER_SCALE, 3840 / maxDim);
+}
+
 /** Pre-rasterize ground & trees for a map before frame 1 so match spawn has zero hitch. */
 export function warmTerrainCache(mapId: MapId, arenaW: number, arenaH: number, palette: MapPalette): void {
   warmTreeSprite();
   const key = `${mapId}_${arenaW}_${arenaH}`;
+  const scale = safeRasterScale(arenaW, arenaH);
   const terrain = getTerrain(mapId, arenaW, arenaH);
   if (!(key in groundImgCache)) {
-    groundImgCache[key] = rasterizeToImage(arenaW, arenaH, TERRAIN_RASTER_SCALE, (c) =>
+    groundImgCache[key] = rasterizeToImage(arenaW, arenaH, scale, (c) =>
       drawGroundTerrain(c, terrain, ALWAYS_VISIBLE, palette, mapId, arenaW, arenaH),
     );
   }
   if (!(key in treesImgCache)) {
-    treesImgCache[key] = rasterizeToImage(arenaW, arenaH, TERRAIN_RASTER_SCALE, (c) =>
+    treesImgCache[key] = rasterizeToImage(arenaW, arenaH, scale, (c) =>
       drawTrees(c, terrain.trees, ALWAYS_VISIBLE, mapId),
     );
   }
@@ -248,9 +254,10 @@ export function drawCachedGround(
   visible: (x: number, y: number, pad: number) => boolean,
 ): void {
   const key = `${mapId}_${arenaW}_${arenaH}`;
+  const scale = safeRasterScale(arenaW, arenaH);
   const terrain = getTerrain(mapId, arenaW, arenaH);
   if (!(key in groundImgCache)) {
-    groundImgCache[key] = rasterizeToImage(arenaW, arenaH, TERRAIN_RASTER_SCALE, (c) =>
+    groundImgCache[key] = rasterizeToImage(arenaW, arenaH, scale, (c) =>
       drawGroundTerrain(c, terrain, ALWAYS_VISIBLE, palette, mapId, arenaW, arenaH),
     );
   }
@@ -282,9 +289,10 @@ export function drawCachedTrees(
   shatteredIds?: Set<number>,
 ): void {
   const key = `${mapId}_${arenaW}_${arenaH}`;
+  const scale = safeRasterScale(arenaW, arenaH);
   const terrain = getTerrain(mapId, arenaW, arenaH);
   if (!(key in treesImgCache)) {
-    treesImgCache[key] = rasterizeToImage(arenaW, arenaH, TERRAIN_RASTER_SCALE, (c) =>
+    treesImgCache[key] = rasterizeToImage(arenaW, arenaH, scale, (c) =>
       drawTrees(c, terrain.trees, ALWAYS_VISIBLE, mapId),
     );
   }
@@ -323,8 +331,9 @@ export function getTerrain(mapId: MapId, arenaW: number, arenaH: number): Terrai
 
   // Ocean: Coastal Reef Shoals (moving CV-88 carrier & rigs are rendered dynamically)
   if (mapId === 'ocean') {
-    // Turquoise shallow reef shoals and ocean atoll contours
-    for (let i = 0; i < 9; i++) {
+    // Turquoise shallow reef shoals and ocean atoll contours scaled to map area
+    const shoalCount = Math.max(9, Math.round((arenaW * arenaH) / 1400000));
+    for (let i = 0; i < shoalCount; i++) {
       shoals.push({
         x: 300 + rnd() * (arenaW - 600),
         y: 250 + rnd() * (arenaH - 500),
@@ -367,10 +376,12 @@ export function getTerrain(mapId: MapId, arenaW: number, arenaH: number): Terrai
   if (mapId === 'farmland') {
     const midY = arenaH * 0.42;
     roads.push({ x1: 0, y1: midY, x2: arenaW, y2: midY, width: 18, kind: 'paved' });
+    roads.push({ x1: 0, y1: arenaH * 0.78, x2: arenaW, y2: arenaH * 0.78, width: 14, kind: 'paved' });
     const midX = arenaW * 0.52;
     roads.push({ x1: midX, y1: 0, x2: midX, y2: arenaH, width: 14, kind: 'dirt' });
-    roads.push({ x1: arenaW * 0.2, y1: 0, x2: arenaW * 0.25, y2: arenaH, width: 10, kind: 'dirt' });
-    roads.push({ x1: arenaW * 0.75, y1: 0, x2: arenaW * 0.78, y2: arenaH, width: 10, kind: 'dirt' });
+    roads.push({ x1: arenaW * 0.16, y1: 0, x2: arenaW * 0.2, y2: arenaH, width: 10, kind: 'dirt' });
+    roads.push({ x1: arenaW * 0.36, y1: 0, x2: arenaW * 0.34, y2: arenaH, width: 10, kind: 'dirt' });
+    roads.push({ x1: arenaW * 0.82, y1: 0, x2: arenaW * 0.85, y2: arenaH, width: 10, kind: 'dirt' });
 
     // Hedgerow trees along vertical roads/borders
     for (let x = 120; x < arenaW - 100; x += 260) {
@@ -388,7 +399,7 @@ export function getTerrain(mapId: MapId, arenaW: number, arenaH: number): Terrai
     }
 
     // Clustered forest groves scattered across the countryside
-    const numGroves = Math.floor((arenaW * arenaH) / 180000);
+    const numGroves = Math.floor((arenaW * arenaH) / 210000);
     for (let g = 0; g < numGroves; g++) {
       const gx = 200 + rnd() * (arenaW - 400);
       const gy = 200 + rnd() * (arenaH - 400);

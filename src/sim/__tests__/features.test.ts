@@ -277,11 +277,11 @@ describe('tactical clouds', () => {
     expect(mirror.planes[0].inCloud).toBe(true);
   });
 
-  test('createClouds generates restrained number of clouds (between 2 and 5)', () => {
+  test('createClouds generates restrained number of clouds (between 2 and 8)', () => {
     for (const m of MAP_IDS) {
       const clouds = createClouds(configFor('ffa', m));
       expect(clouds.length).toBeGreaterThanOrEqual(2);
-      expect(clouds.length).toBeLessThanOrEqual(5);
+      expect(clouds.length).toBeLessThanOrEqual(8);
     }
   });
 });

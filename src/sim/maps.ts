@@ -27,8 +27,8 @@ export const MAPS: Record<MapId, MapDef> = {
     id: 'farmland',
     label: 'Farmland Basin',
     description: 'AA flak bunkers, explosive fuel silos & thunderstorm tailwinds',
-    w: 4160,
-    h: 2860,
+    w: 7280,
+    h: 4940,
     cloudDensity: 0.05,
     palette: {
       sky: '#142a1b', grid: 'rgba(0,245,212,0.06)', cloud: 'rgba(255,255,255,0.45)', zone: 'rgba(220,30,50,0.32)',
@@ -40,8 +40,8 @@ export const MAPS: Record<MapId, MapDef> = {
     id: 'ocean',
     label: 'Naval Trench',
     description: 'Moving CV-88 carrier, offshore rig SAMs & typhoon slingshots',
-    w: 4160,
-    h: 2860,
+    w: 7280,
+    h: 4940,
     cloudDensity: 0.06,
     palette: {
       sky: '#091c33', grid: 'rgba(0,229,255,0.08)', cloud: 'rgba(255,255,255,0.5)', zone: 'rgba(255,40,60,0.32)',
