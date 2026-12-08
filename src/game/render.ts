@@ -1,5 +1,5 @@
 import { Image as RNImage } from 'react-native';
-import { matchFont, PaintStyle, Skia, SkCanvas, SkFont, SkImage, SkPaint, SkPath, SkRect, StrokeCap, TileMode } from '@shopify/react-native-skia';
+import { BlendMode, matchFont, PaintStyle, Skia, SkCanvas, SkFont, SkImage, SkPaint, SkPath, SkRect, StrokeCap, TileMode } from '@shopify/react-native-skia';
 import { PLANES } from '../sim/planes';
 import { Cloud, GameEvent, isTeamMode, MapId, Missile, PickupKind, Plane, PlaneType, World } from '../sim/types';
 import { MAPS, MapPalette } from '../sim/maps';
@@ -467,6 +467,11 @@ function getCache() {
       tornadoDustSwirl: paint('rgba(168,130,88,0.34)'),
       tornadoSeaFoamSwirl: paint('rgba(224,242,254,0.42)'),
       tornadoSprite: paint('#ffffff'),
+      cloudSpriteShadow: (() => {
+        const sp = paint('#ffffff');
+        sp.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color('#040d1d'), BlendMode.SrcIn));
+        return sp;
+      })(),
     },
   };
   return cache;
@@ -1759,10 +1764,21 @@ interface CloudLobe {
   r: number;
 }
 
+interface CloudStamp {
+  ox: number;
+  oy: number;
+  r: number;
+  deg: number;
+  mirrorY: number;
+  wispy: boolean;
+  alpha: number;
+}
+
 interface CloudMesh {
   shadowOffset: { x: number; y: number };
   baseLobes: CloudLobe[];
   crestLobes: CloudLobe[];
+  stamps: CloudStamp[];
 }
 
 const cloudCache = new WeakMap<Cloud, CloudMesh>();
@@ -1780,11 +1796,10 @@ function getCloudMesh(cl: Cloud): CloudMesh {
   const baseLobes: CloudLobe[] = [];
   const crestLobes: CloudLobe[] = [];
 
-  // Core central mound
+  // Core central mound (procedural fallback)
   baseLobes.push({ ox: 0, oy: 0, r: cl.r * 0.75 });
   crestLobes.push({ ox: -cl.r * 0.12, oy: -cl.r * 0.14, r: cl.r * 0.52 });
 
-  // 7 to 9 billowy perimeter mounds
   const numPerimeter = 7 + Math.floor(rnd() * 3);
   for (let i = 0; i < numPerimeter; i++) {
     const baseAngle = (i / numPerimeter) * Math.PI * 2;
@@ -1812,10 +1827,46 @@ function getCloudMesh(cl: Cloud): CloudMesh {
     }
   }
 
+  // Photographic volumetric cloud stamps (varied cumulus + wispy formations)
+  const stamps: CloudStamp[] = [];
+  const baseDeg = rnd() * 360;
+  stamps.push({
+    ox: (rnd() - 0.5) * cl.r * 0.18,
+    oy: (rnd() - 0.5) * cl.r * 0.18,
+    r: cl.r * (1.16 + rnd() * 0.18),
+    deg: baseDeg,
+    mirrorY: rnd() > 0.5 ? 1 : -1,
+    wispy: false,
+    alpha: 0.94,
+  });
+  for (let i = 0; i < 2; i++) {
+    const a = baseDeg * (Math.PI / 180) + i * 2.2 + (rnd() - 0.5) * 0.7;
+    const dist = cl.r * (0.34 + rnd() * 0.22);
+    stamps.push({
+      ox: Math.cos(a) * dist,
+      oy: Math.sin(a) * dist,
+      r: cl.r * (0.82 + rnd() * 0.28),
+      deg: rnd() * 360,
+      mirrorY: rnd() > 0.5 ? 1 : -1,
+      wispy: i === 1 && rnd() > 0.35,
+      alpha: 0.84,
+    });
+  }
+  stamps.push({
+    ox: (rnd() - 0.5) * cl.r * 0.3,
+    oy: (rnd() - 0.5) * cl.r * 0.3,
+    r: cl.r * (1.28 + rnd() * 0.2),
+    deg: rnd() * 360,
+    mirrorY: rnd() > 0.5 ? 1 : -1,
+    wispy: true,
+    alpha: 0.74,
+  });
+
   hit = {
     shadowOffset: { x: 34 + rnd() * 8, y: 46 + rnd() * 10 },
     baseLobes,
     crestLobes,
+    stamps,
   };
   cloudCache.set(cl, hit);
   return hit;
@@ -1828,6 +1879,34 @@ function drawCloudGroundShadows(
   fx: FxSystem,
   c: ReturnType<typeof getCache>,
 ) {
+  const cum = tornadoSprites.cloudCumulus;
+  const wisp = tornadoSprites.cloudWispy;
+  if (cum && wisp) {
+    for (const cl of clouds) {
+      if (!visible(cl.x, cl.y, cl.r * 2.5)) continue;
+      const mesh = getCloudMesh(cl);
+      const sx = cl.x + mesh.shadowOffset.x;
+      const sy = cl.y + mesh.shadowOffset.y;
+      for (const st of mesh.stamps) {
+        const origX = cl.x + st.ox;
+        const origY = cl.y + st.oy;
+        const disp = fx.getCloudDisplacement(origX, origY, st.r * 0.7);
+        drawCenteredSprite(
+          canvas,
+          st.wispy ? wisp : cum,
+          sx + st.ox + disp.x,
+          sy + st.oy + disp.y,
+          st.r * disp.scale,
+          st.deg,
+          st.mirrorY,
+          st.alpha * 0.22,
+          c.p.cloudSpriteShadow,
+        );
+      }
+    }
+    return;
+  }
+
   const pShadow = c.p.cloudShadow;
   for (const cl of clouds) {
     if (!visible(cl.x, cl.y, cl.r * 2.5)) continue;
@@ -1850,6 +1929,32 @@ function drawVolumetricClouds(
   fx: FxSystem,
   c: ReturnType<typeof getCache>,
 ) {
+  const cum = tornadoSprites.cloudCumulus;
+  const wisp = tornadoSprites.cloudWispy;
+  if (cum && wisp) {
+    for (const cl of clouds) {
+      if (!visible(cl.x, cl.y, cl.r * 2.5)) continue;
+      const mesh = getCloudMesh(cl);
+      for (const st of mesh.stamps) {
+        const origX = cl.x + st.ox;
+        const origY = cl.y + st.oy;
+        const disp = fx.getCloudDisplacement(origX, origY, st.r * 0.7);
+        drawCenteredSprite(
+          canvas,
+          st.wispy ? wisp : cum,
+          origX + disp.x,
+          origY + disp.y,
+          st.r * disp.scale,
+          st.deg,
+          st.mirrorY,
+          st.alpha,
+          c.p.tornadoSprite,
+        );
+      }
+    }
+    return;
+  }
+
   const pShade = c.p.cloudShade;
   const pBody = c.p.cloudBody;
   const pCrest = c.p.cloudCrest;
@@ -1858,7 +1963,6 @@ function drawVolumetricClouds(
     if (!visible(cl.x, cl.y, cl.r * 2.5)) continue;
     const mesh = getCloudMesh(cl);
 
-    // 1) Bottom volumetric shade layer (cool blue-grey atmospheric tint, offset slightly downwards)
     for (const lobe of mesh.baseLobes) {
       const origX = cl.x + lobe.ox;
       const origY = cl.y + lobe.oy;
@@ -1866,7 +1970,6 @@ function drawVolumetricClouds(
       canvas.drawCircle(origX + disp.x, origY + disp.y + lobe.r * 0.12, lobe.r * 1.02 * disp.scale, pShade);
     }
 
-    // 2) Main billowy body layer (luminous soft white cumulus mass)
     for (const lobe of mesh.baseLobes) {
       const origX = cl.x + lobe.ox;
       const origY = cl.y + lobe.oy;
@@ -1874,7 +1977,6 @@ function drawVolumetricClouds(
       canvas.drawCircle(origX + disp.x, origY + disp.y, lobe.r * disp.scale, pBody);
     }
 
-    // 3) Sunlit crest mounds (pure bright white sun highlights facing top-left)
     for (const lobe of mesh.crestLobes) {
       const origX = cl.x + lobe.ox;
       const origY = cl.y + lobe.oy;
@@ -1984,7 +2086,9 @@ const tornadoSprites: {
   funnel: LoadedSprite | null;
   whirlOcean: LoadedSprite | null;
   whirlLand: LoadedSprite | null;
-} = { funnel: null, whirlOcean: null, whirlLand: null };
+  cloudCumulus: LoadedSprite | null;
+  cloudWispy: LoadedSprite | null;
+} = { funnel: null, whirlOcean: null, whirlLand: null, cloudCumulus: null, cloudWispy: null };
 
 async function loadSkiaSprite(mod: number): Promise<LoadedSprite | null> {
   try {
@@ -2005,6 +2109,8 @@ export function warmTornadoSprites(): void {
   loadSkiaSprite(require('../../assets/tornado_funnel.png')).then((s) => { tornadoSprites.funnel = s; });
   loadSkiaSprite(require('../../assets/tornado_whirl_ocean.png')).then((s) => { tornadoSprites.whirlOcean = s; });
   loadSkiaSprite(require('../../assets/tornado_whirl_land.png')).then((s) => { tornadoSprites.whirlLand = s; });
+  loadSkiaSprite(require('../../assets/cloud_cumulus.png')).then((s) => { tornadoSprites.cloudCumulus = s; });
+  loadSkiaSprite(require('../../assets/cloud_wispy.png')).then((s) => { tornadoSprites.cloudWispy = s; });
 }
 
 function drawCenteredSprite(
