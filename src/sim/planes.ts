@@ -94,7 +94,7 @@ export const PLANES: Record<PlaneType, PlaneStats> = {
   },
   striker: {
     label: 'Striker',
-    description: 'Twin-boom assault jet with high-caliber autocannon',
+    description: 'Shark-nose assault jet with heavy wing ordnance & autocannon',
     minSpeed: 120,
     maxSpeed: 270,
     accel: 210,

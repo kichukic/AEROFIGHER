@@ -48,7 +48,7 @@ export const PLANE_LORE: Record<PlaneType, { codename: string; role: string; col
   },
   striker: {
     codename: 'STRIKER-X',
-    role: 'TWIN-BOOM ASSAULT FIGHTER',
+    role: 'SHARK-NOSE ASSAULT FIGHTER',
     color: '#f97316',
     code: 'STR',
   },

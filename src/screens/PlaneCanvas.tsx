@@ -11,7 +11,7 @@ import {
   StrokeCap,
 } from '@shopify/react-native-skia';
 import { PlaneType } from '../sim/types';
-import { drawPlane, drawPlaneShadow } from '../game/planeArt';
+import { drawPlane, drawPlaneShadow, warmPlaneSprites } from '../game/planeArt';
 import { theme } from './ui';
 
 interface PlaneCanvasProps {
@@ -155,8 +155,11 @@ export function PlaneCanvas({
     };
 
     if (!animated) {
-      // Single static render
+      // Single static render (re-render once PNG sprites finish decoding)
       renderFrame(1.0);
+      warmPlaneSprites().then(() => {
+        if (mountedRef.current) renderFrame(1.0);
+      });
       return () => {
         mountedRef.current = false;
       };

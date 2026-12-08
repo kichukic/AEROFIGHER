@@ -1,6 +1,7 @@
 import {
-  ClipOp, PaintStyle, Skia, SkCanvas, SkImage, SkPaint, SkPath, SkRect, StrokeCap, StrokeJoin, TileMode,
+  BlendMode, ClipOp, PaintStyle, Skia, SkCanvas, SkImage, SkPaint, SkPath, SkRect, StrokeCap, StrokeJoin, TileMode,
 } from '@shopify/react-native-skia';
+import { Image as RNImage } from 'react-native';
 import { PlaneType } from '../sim/types';
 
 /**
@@ -415,24 +416,107 @@ export function planeScheme(type: PlaneType): Scheme {
   return paintsFor(type).d.scheme;
 }
 
-/** Soft drop shadow (draw before all planes so shadows sit underneath). */
-export function drawPlaneShadow(canvas: SkCanvas, type: PlaneType, x: number, y: number, angle: number, scale: number, bank: number = 0) {
-  const t = paintsFor(type);
-  canvas.save();
-  canvas.translate(x + scale * 0.7, y + scale * 1.0);
-  canvas.rotate((angle * 180) / Math.PI, 0, 0);
-  const bankFactor = 1 - Math.abs(bank) * 0.22;
-  canvas.scale(scale * 0.95, scale * 0.95 * bankFactor);
-  canvas.drawPath(t.d.silhouette, getCommon().shadow);
-  canvas.restore();
-}
-
 const SPRITE_PX = 144;
 const SPRITE_HALF_UNITS = 1.5;
 const SPRITE_SRC_RECT = Skia.XYWHRect(0, 0, SPRITE_PX, SPRITE_PX);
 const SPRITE_DST_RECT = Skia.XYWHRect(-SPRITE_HALF_UNITS, -SPRITE_HALF_UNITS, SPRITE_HALF_UNITS * 2, SPRITE_HALF_UNITS * 2);
 const spritePaint = Skia.Paint();
+let spriteShadowPaint: SkPaint | null = null;
+let spriteHitPaint: SkPaint | null = null;
 const planeSpriteCache: Record<string, SkImage | null> = {};
+
+const PNG_PLANE_MODULES: Record<PlaneType, number> = {
+  interceptor: require('../../assets/plane_interceptor.png'),
+  fighter: require('../../assets/plane_fighter.png'),
+  stealth: require('../../assets/plane_stealth.png'),
+  bomber: require('../../assets/plane_bomber.png'),
+  gunship: require('../../assets/plane_gunship.png'),
+  valkyrie: require('../../assets/plane_valkyrie.png'),
+  phantom: require('../../assets/plane_phantom.png'),
+  striker: require('../../assets/plane_striker.png'),
+};
+
+const PNG_JETS: Record<PlaneType, Pt[]> = {
+  interceptor: [[-1.26, -0.14], [-1.26, 0.14]],
+  fighter: [[-1.20, -0.16], [-1.20, 0.16]],
+  stealth: [[-1.22, -0.14], [-1.22, 0.14]],
+  bomber: [[-1.24, -0.15], [-1.24, 0.15]],
+  gunship: [[-0.58, -0.19], [-0.58, 0.19]],
+  valkyrie: [[-1.12, -0.13], [-1.12, 0.13]],
+  phantom: [[-1.28, -0.14], [-1.28, 0.14]],
+  striker: [[-1.24, -0.14], [-1.24, 0.14]],
+};
+
+const PNG_SRC_RECT = Skia.XYWHRect(0, 0, 256, 256);
+let pngSpritesLoading = false;
+let pngSpritesPromise: Promise<void> | null = null;
+const pngPlaneSprites: Partial<Record<PlaneType, SkImage>> = {};
+
+async function decodePlanePng(type: PlaneType): Promise<void> {
+  try {
+    const resolved = RNImage.resolveAssetSource(PNG_PLANE_MODULES[type]);
+    if (!resolved?.uri) return;
+    const data = await Skia.Data.fromURI(resolved.uri);
+    const img = data ? Skia.Image.MakeImageFromEncoded(data) : null;
+    if (img) pngPlaneSprites[type] = img;
+  } catch {
+    // Fallback vector airframe remains active
+  }
+}
+
+export function warmPlaneSprites(): Promise<void> {
+  if (!pngSpritesPromise) {
+    pngSpritesLoading = true;
+    pngSpritesPromise = Promise.all(
+      (Object.keys(PNG_PLANE_MODULES) as PlaneType[]).map((t) => decodePlanePng(t)),
+    ).then(() => {});
+  }
+  return pngSpritesPromise;
+}
+
+function getSpriteShadowPaint(): SkPaint {
+  if (!spriteShadowPaint) {
+    spriteShadowPaint = Skia.Paint();
+    spriteShadowPaint.setAntiAlias(true);
+    spriteShadowPaint.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color('#000000'), BlendMode.SrcIn));
+    spriteShadowPaint.setAlphaf(0.32);
+  }
+  return spriteShadowPaint;
+}
+
+function getSpriteHitPaint(): SkPaint {
+  if (!spriteHitPaint) {
+    spriteHitPaint = Skia.Paint();
+    spriteHitPaint.setAntiAlias(true);
+    spriteHitPaint.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color('#ffffffb8'), BlendMode.SrcATop));
+  }
+  return spriteHitPaint;
+}
+
+/** Soft drop shadow (draw before all planes so shadows sit underneath). */
+export function drawPlaneShadow(canvas: SkCanvas, type: PlaneType, x: number, y: number, angle: number, scale: number, bank: number = 0) {
+  if (!pngSpritesLoading) warmPlaneSprites();
+  const pngImg = pngPlaneSprites[type];
+  canvas.save();
+  canvas.translate(x + scale * 0.7, y + scale * 1.0);
+  canvas.rotate((angle * 180) / Math.PI, 0, 0);
+  const bankFactor = 1 - Math.abs(bank) * 0.22;
+  if (pngImg) {
+    canvas.scale(scale * 0.96, scale * 0.96 * bankFactor);
+    canvas.drawImageRect(
+      pngImg,
+      Skia.XYWHRect(0, 0, pngImg.width(), pngImg.height()),
+      SPRITE_DST_RECT,
+      getSpriteShadowPaint(),
+      true,
+    );
+  } else {
+    const t = paintsFor(type);
+    canvas.scale(scale * 0.95, scale * 0.95 * bankFactor);
+    canvas.drawPath(t.d.silhouette, getCommon().shadow);
+  }
+  canvas.restore();
+}
 
 function drawStaticAirframe(canvas: SkCanvas, type: PlaneType, color: string): void {
   const t = paintsFor(type);
@@ -523,6 +607,7 @@ function getPlaneSprite(type: PlaneType, color: string): SkImage | null {
 
 /** Pre-render a plane airframe sprite before frame 1 to avoid first-frame rasterization hitches. */
 export function warmPlaneSprite(type: PlaneType, color: string): void {
+  warmPlaneSprites();
   getPlaneSprite(type, color);
 }
 
@@ -649,6 +734,8 @@ export function drawPlane(
   color: string, throttle: number, time: number, bank: number = 0, isHit: boolean = false,
   hpRatio: number = 1, damageSeed: number = 0,
 ) {
+  if (!pngSpritesLoading) warmPlaneSprites();
+  const pngImg = pngPlaneSprites[type];
   const t = paintsFor(type);
   const d = t.d;
   const c = getCommon();
@@ -660,9 +747,10 @@ export function drawPlane(
   const bankFactor = 1 - Math.abs(bank) * 0.28;
   canvas.scale(scale, scale * bankFactor);
 
-  // Jet flame behind everything (using cached unit paths, zero per-frame SVG parsing).
+  // Jet flame behind everything (aligned to PNG nozzles when PNG sprite is active)
+  const jets = pngImg ? PNG_JETS[type] : d.jets;
   const flicker = 0.85 + Math.sin(time * 45 + x) * 0.15;
-  for (const [jx, jy] of d.jets) {
+  for (const [jx, jy] of jets) {
     const len = (0.3 + throttle * 0.6) * flicker;
     canvas.save();
     canvas.translate(jx, jy);
@@ -672,12 +760,19 @@ export function drawPlane(
     canvas.restore();
   }
 
-  // Static airframe sprite (pre-rendered offscreen; eliminates 4 clipPaths + ~25 draws per plane)
-  const sprite = getPlaneSprite(type, color);
-  if (sprite) {
-    canvas.drawImageRect(sprite, SPRITE_SRC_RECT, SPRITE_DST_RECT, spritePaint, true);
+  // Primary PNG jet sprite (falls back to offscreen vector sprite until async decode completes)
+  if (pngImg) {
+    const srcRect = pngImg.width() === 256 && pngImg.height() === 256
+      ? PNG_SRC_RECT
+      : Skia.XYWHRect(0, 0, pngImg.width(), pngImg.height());
+    canvas.drawImageRect(pngImg, srcRect, SPRITE_DST_RECT, spritePaint, true);
   } else {
-    drawStaticAirframe(canvas, type, color);
+    const sprite = getPlaneSprite(type, color);
+    if (sprite) {
+      canvas.drawImageRect(sprite, SPRITE_SRC_RECT, SPRITE_DST_RECT, spritePaint, true);
+    } else {
+      drawStaticAirframe(canvas, type, color);
+    }
   }
 
   // Progressive battle damage overlay (cracks, chipped wings, loose flaps, canopy web & sparks)
@@ -688,25 +783,35 @@ export function drawPlane(
   // 9) Sky Force Wingtip Navigation Strobes (Cyan on starboard, Red on port)
   const strobe = Math.floor(time * 5) % 2 === 0;
   if (strobe) {
-    canvas.drawCircle(-0.3, 1.05, 0.055, c.strobeCyan);
-    canvas.drawCircle(-0.3, -1.05, 0.055, c.strobeRed);
+    const wy = pngImg ? 0.94 : 1.05;
+    canvas.drawCircle(-0.32, wy, 0.055, c.strobeCyan);
+    canvas.drawCircle(-0.32, -wy, 0.055, c.strobeRed);
   }
 
-  // 9) Propellers: blurred disc + two spinning blades seen edge-on, coloured spinner.
-  for (const [px, py] of d.props) {
-    const span = d.propSpan;
-    canvas.drawOval(R(px - 0.03, py - span, 0.07, span * 2), c.propDisc);
-    for (let k = 0; k < 2; k++) {
-      const l = Math.cos(time * 55 + k * Math.PI / 2 + px * 7 + py * 3) * span;
-      canvas.drawLine(px + 0.01, py - l, px + 0.01, py + l, c.blade);
+  // 9) Propellers (only when vector fallback uses props)
+  if (!pngImg) {
+    for (const [px, py] of d.props) {
+      const span = d.propSpan;
+      canvas.drawOval(R(px - 0.03, py - span, 0.07, span * 2), c.propDisc);
+      for (let k = 0; k < 2; k++) {
+        const l = Math.cos(time * 55 + k * Math.PI / 2 + px * 7 + py * 3) * span;
+        canvas.drawLine(px + 0.01, py - l, px + 0.01, py + l, c.blade);
+      }
+      canvas.drawCircle(px, py, type === 'bomber' ? 0.06 : 0.085, acc.fill);
+      canvas.drawCircle(px, py, type === 'bomber' ? 0.06 : 0.085, c.frame);
     }
-    canvas.drawCircle(px, py, type === 'bomber' ? 0.06 : 0.085, acc.fill);
-    canvas.drawCircle(px, py, type === 'bomber' ? 0.06 : 0.085, c.frame);
   }
 
   // 10) Damage hit flash
   if (isHit) {
-    canvas.drawPath(d.silhouette, c.hitFlash);
+    if (pngImg) {
+      const srcRect = pngImg.width() === 256 && pngImg.height() === 256
+        ? PNG_SRC_RECT
+        : Skia.XYWHRect(0, 0, pngImg.width(), pngImg.height());
+      canvas.drawImageRect(pngImg, srcRect, SPRITE_DST_RECT, getSpriteHitPaint(), true);
+    } else {
+      canvas.drawPath(d.silhouette, c.hitFlash);
+    }
   }
 
   canvas.restore();
