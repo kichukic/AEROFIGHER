@@ -1,5 +1,5 @@
 /// <reference types="jest" />
-import { createWorld, DEFAULT_CONFIG, step } from '../../sim/world';
+import { configFor, createWorld, DEFAULT_CONFIG, step } from '../../sim/world';
 import { botInput } from '../../sim/bots';
 import { Input, PlayerSlot } from '../../sim/types';
 import { applySnapshot, decodeInput, encodeInput, encodeSnapshot, frame, LineDecoder } from '../protocol';
@@ -37,6 +37,13 @@ describe('protocol', () => {
     const m = JSON.parse(JSON.stringify(encodeInput(3, i)));
     expect(decodeInput(m)).toEqual({ aim: 1.235, throttle: 0.7, fire: true, missile: false, special: false });
     expect(decodeInput({ t: 'input', seq: 1, a: 'x' as any, th: 99, f: 0, m: 0 })).toEqual({ aim: null, throttle: 1, fire: false, missile: false, special: false });
+  });
+
+  test('host configFor preserves botDifficulty across game modes', () => {
+    const tdm = configFor('tdm', 'arctic', { botDifficulty: 'hard' });
+    const ctf = configFor('ctf', 'ocean', { botDifficulty: 'easy' });
+    expect(tdm.botDifficulty).toBe('hard');
+    expect(ctf.botDifficulty).toBe('easy');
   });
 
   test('snapshot applied on a mirror world reproduces host state', () => {

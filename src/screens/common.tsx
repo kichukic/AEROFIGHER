@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { PLANES, PLANE_TYPES, SPECIALS } from '../sim/planes';
 import { MAP_IDS, MAPS } from '../sim/maps';
-import { GameMode, isTeamMode, MapId, PlaneType } from '../sim/types';
+import { BotDifficulty, GameMode, isTeamMode, MapId, PlaneType } from '../sim/types';
 import { LobbyPlayer } from '../net/protocol';
 import { Segmented, styles, theme } from './ui';
 import { PlaneCanvas } from './PlaneCanvas';
@@ -222,6 +222,12 @@ export const CAPTURE_OPTIONS = [
   { value: 7, label: '7' },
 ];
 export const MODE_LABEL: Record<GameMode, string> = { ffa: 'Free-for-all', tdm: 'Team Deathmatch', ctf: 'Capture the Flag', kh: 'King of the Hill', escort: 'Escort VIP' };
+export const DIFFICULTY_OPTIONS: { value: BotDifficulty; label: string }[] = [
+  { value: 'easy', label: 'ROOKIE' },
+  { value: 'medium', label: 'ACE' },
+  { value: 'hard', label: 'VETERAN' },
+];
+export const DIFFICULTY_LABEL: Record<BotDifficulty, string> = { easy: 'Rookie', medium: 'Ace', hard: 'Veteran' };
 
 const MAP_ICONS: Record<MapId, string> = {
   farmland: 'SEC 01',

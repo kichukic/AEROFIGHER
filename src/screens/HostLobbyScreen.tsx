@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { getLocalIp } from '../net/localIp';
 import { MAX_PLAYERS } from '../net/protocol';
-import { hostStartMatch, leaveToHome, setPlaneType, useApp } from '../store/app';
-import { LimitPicker, MapPicker, MODE_OPTIONS, PlanePicker, PlayerList, TeamPicker, TIME_OPTIONS } from './common';
+import { hostStartMatch, leaveToHome, setBotDifficulty, setPlaneType, useApp } from '../store/app';
+import { DIFFICULTY_OPTIONS, LimitPicker, MapPicker, MODE_OPTIONS, PlanePicker, PlayerList, TeamPicker, TIME_OPTIONS } from './common';
 import { isTeamMode } from '../sim/types';
 import { Button, ErrorBanner, Panel, Segmented, styles, theme, Title } from './ui';
 
@@ -63,6 +63,15 @@ export function HostLobbyScreen() {
             value={lobby.bots}
             onChange={(n) => host.setBots(n)}
             options={Array.from({ length: MAX_PLAYERS - humans + 1 }, (_, n) => ({ value: n, label: String(n) }))}
+          />
+          <Segmented
+            label="Bot level"
+            value={cfg.botDifficulty ?? 'medium'}
+            onChange={(botDifficulty) => {
+              setBotDifficulty(botDifficulty);
+              host.setConfig({ botDifficulty });
+            }}
+            options={DIFFICULTY_OPTIONS}
           />
         </Panel>
       </View>

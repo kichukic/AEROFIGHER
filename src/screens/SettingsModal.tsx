@@ -2,7 +2,8 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, Vi
 import { Controls } from '../game/Controls';
 import { playSfx } from '../game/audio';
 import { installedVersionName } from '../api/updates';
-import { resetControlsLayout, setControlsOpacity, setOrientation, setStickMode, toggleSound, toggleVibration, useApp } from '../store/app';
+import { resetControlsLayout, setBotDifficulty, setControlsOpacity, setOrientation, setStickMode, toggleSound, toggleVibration, useApp } from '../store/app';
+import { DIFFICULTY_OPTIONS } from './common';
 import { theme } from './ui';
 
 interface SettingsModalProps {
@@ -25,6 +26,7 @@ export function SettingsModal({
   const sound = useApp((s) => s.sound);
   const vibration = useApp((s) => s.vibration);
   const orientation = useApp((s) => s.orientation);
+  const botDifficulty = useApp((s) => s.botDifficulty);
   const isLandscape = orientation === 'landscape';
   const controlOpacity = useApp((s) => s.controlPrefs.opacity);
   const stickMode = useApp((s) => s.controlPrefs.stickMode);
@@ -90,6 +92,26 @@ export function SettingsModal({
                 🔄 LANDSCAPE {isLandscape ? '●' : ''}
               </Text>
             </Pressable>
+          </View>
+
+          {/* Default Bot Level */}
+          <Text style={styles.sectionLabel}>DEFAULT BOT LEVEL</Text>
+          <View style={styles.row}>
+            {DIFFICULTY_OPTIONS.map((opt) => {
+              const active = botDifficulty === opt.value;
+              return (
+                <Pressable
+                  key={opt.value}
+                  onPress={() => {
+                    if (sound && !active) playSfx('pickup', 0.4);
+                    setBotDifficulty(opt.value);
+                  }}
+                  style={({ pressed }) => [styles.toggleBtn, active ? styles.activeGold : styles.inactive, pressed && { opacity: 0.75 }]}
+                >
+                  <Text style={[styles.toggleText, active && { color: theme.accent }]}>{opt.label}</Text>
+                </Pressable>
+              );
+            })}
           </View>
 
           {/* Controls Layout */}

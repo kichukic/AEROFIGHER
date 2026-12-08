@@ -1,6 +1,6 @@
 import { ScrollView, Text, View } from 'react-native';
 import { clientSetup, leaveToHome, useApp } from '../store/app';
-import { MODE_LABEL, PlanePicker, PlayerList, TeamPicker } from './common';
+import { DIFFICULTY_LABEL, MODE_LABEL, PlanePicker, PlayerList, TeamPicker } from './common';
 import { isTeamMode } from '../sim/types';
 import { MAPS } from '../sim/maps';
 import { Button, Panel, styles, theme, Title } from './ui';
@@ -28,6 +28,7 @@ export function ClientLobbyScreen() {
         <Panel>
           <Text style={[styles.dim, { marginBottom: 8 }]}>
             {modeLabel} · {MAPS[cfg.map]?.label ?? cfg.map} · {cfg.timeLimit / 60} min · {limit}
+            {lobby.bots > 0 ? ` · Bots: ${DIFFICULTY_LABEL[cfg.botDifficulty ?? 'medium']}` : ''}
           </Text>
           <PlayerList players={lobby.players} bots={lobby.bots} mode={cfg.mode} myId={client.id} />
         </Panel>

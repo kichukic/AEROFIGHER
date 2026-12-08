@@ -56,6 +56,7 @@ interface AppState {
   sound: boolean;
   vibration: boolean;
   orientation: 'portrait' | 'landscape';
+  botDifficulty: BotDifficulty;
   controlsLayout: { portrait: ControlsLayout; landscape: ControlsLayout };
   controlPrefs: ControlPrefs;
   progression: Progression;
@@ -74,6 +75,7 @@ export const useApp = create<AppState>(() => ({
   sound: true,
   vibration: true,
   orientation: 'portrait',
+  botDifficulty: 'medium',
   controlsLayout: { portrait: {}, landscape: {} },
   controlPrefs: DEFAULT_CONTROL_PREFS,
   progression: DEFAULT_PROGRESSION,
@@ -102,8 +104,8 @@ export async function refreshProgression() {
   return p;
 }
 function saveSettings() {
-  const { sound, vibration, orientation } = get();
-  AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ sound, vibration, orientation })).catch(() => {});
+  const { sound, vibration, orientation, botDifficulty } = get();
+  AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ sound, vibration, orientation, botDifficulty })).catch(() => {});
 }
 
 /** Restores saved audio/haptics/orientation settings. Call once at startup, before locking orientation. */
@@ -112,11 +114,14 @@ export async function loadSettings() {
   try {
     const raw = await AsyncStorage.getItem(SETTINGS_KEY);
     if (!raw) return;
-    const parsed = JSON.parse(raw) as { sound?: unknown; vibration?: unknown; orientation?: unknown };
+    const parsed = JSON.parse(raw) as { sound?: unknown; vibration?: unknown; orientation?: unknown; botDifficulty?: unknown };
     set({
       ...(typeof parsed.sound === 'boolean' ? { sound: parsed.sound } : {}),
       ...(typeof parsed.vibration === 'boolean' ? { vibration: parsed.vibration } : {}),
       ...(parsed.orientation === 'portrait' || parsed.orientation === 'landscape' ? { orientation: parsed.orientation } : {}),
+      ...(parsed.botDifficulty === 'easy' || parsed.botDifficulty === 'medium' || parsed.botDifficulty === 'hard'
+        ? { botDifficulty: parsed.botDifficulty }
+        : {}),
     });
   } catch {
     // ignore corrupt storage
@@ -153,6 +158,10 @@ export const toggleOrientation = async () => {
   await setOrientation(next);
 };
 export const clearError = () => set({ error: null });
+export const setBotDifficulty = (botDifficulty: BotDifficulty) => {
+  set({ botDifficulty });
+  saveSettings();
+};
 
 export async function loadControlsLayout() {
   try {
@@ -247,12 +256,12 @@ let lastSolo: SoloOptions | null = null;
 
 export function startSolo(opts: SoloOptions) {
   lastSolo = opts;
-  const { playerName, planeType } = get();
+  const { playerName, planeType, botDifficulty } = get();
   const config: MatchConfig = configFor(opts.mode, opts.map, {
     timeLimit: opts.timeLimit,
     killLimit: opts.killLimit,
     captureLimit: opts.captureLimit,
-    botDifficulty: opts.difficulty ?? 'medium',
+    botDifficulty: opts.difficulty ?? botDifficulty,
   });
   const slots: PlayerSlot[] = [{ id: 'me', name: playerName, team: 0, type: planeType, isBot: false }];
   const types: PlaneType[] = PLANE_TYPES;
@@ -267,8 +276,9 @@ export function startSolo(opts: SoloOptions) {
 
 // ---------- Host ----------
 export async function hostGame() {
-  const { playerName, planeType } = get();
+  const { playerName, planeType, botDifficulty } = get();
   const host = new HostServer(playerName, planeType);
+  host.setConfig({ botDifficulty });
   host.setListener({
     onLobby: (lobby) => set({ lobby }),
     onError: (msg) => set({ error: msg }),

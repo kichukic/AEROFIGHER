@@ -1,24 +1,18 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { BotDifficulty, GameMode, MapId } from '../sim/types';
-import { go, setOrientation, setPlaneType, startSolo, useApp } from '../store/app';
-import { LimitPicker, MapPicker, MODE_OPTIONS, PlanePicker, TIME_OPTIONS } from './common';
+import { GameMode, MapId } from '../sim/types';
+import { go, setBotDifficulty, setOrientation, setPlaneType, startSolo, useApp } from '../store/app';
+import { DIFFICULTY_OPTIONS, LimitPicker, MapPicker, MODE_OPTIONS, PlanePicker, TIME_OPTIONS } from './common';
 import { Button, Panel, Segmented, styles, theme, Title } from './ui';
 import { playSfx } from '../game/audio';
-
-const DIFFICULTY_OPTIONS: { value: BotDifficulty; label: string }[] = [
-  { value: 'easy', label: 'ROOKIE' },
-  { value: 'medium', label: 'ACE' },
-  { value: 'hard', label: 'VETERAN' },
-];
 
 export function SoloScreen() {
   const planeType = useApp((s) => s.planeType);
   const sound = useApp((s) => s.sound);
   const orientation = useApp((s) => s.orientation);
+  const difficulty = useApp((s) => s.botDifficulty);
   const [mode, setMode] = useState<GameMode>('ffa');
   const [bots, setBots] = useState(3);
-  const [difficulty, setDifficulty] = useState<BotDifficulty>('medium');
   const [timeLimit, setTime] = useState(300);
   const [killLimit, setKills] = useState(20);
   const [captureLimit, setCaps] = useState(3);
@@ -64,7 +58,7 @@ export function SoloScreen() {
             </View>
           </View>
           <Segmented label="Mode" value={mode} onChange={setMode} options={MODE_OPTIONS} />
-          <Segmented label="Difficulty" value={difficulty} onChange={setDifficulty} options={DIFFICULTY_OPTIONS} />
+          <Segmented label="Bot level" value={difficulty} onChange={setBotDifficulty} options={DIFFICULTY_OPTIONS} />
           <Segmented label="Bots" value={bots} onChange={setBots} options={[1, 2, 3, 4, 5, 6, 7].map((n) => ({ value: n, label: String(n) }))} />
           <Segmented label="Time limit" value={timeLimit} onChange={setTime} options={TIME_OPTIONS} />
           <LimitPicker
