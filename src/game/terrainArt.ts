@@ -89,20 +89,38 @@ const terrainCache: Record<string, TerrainData> = {};
 const groundImgCache: Record<string, SkImage | null> = {};
 const treesImgCache: Record<string, SkImage | null> = {};
 const TREE_UNIT_DST = Skia.XYWHRect(-1, -1, 2, 2);
-let treeSprite: { img: SkImage; src: SkRect } | null = null;
+interface TreeSprite {
+  img: SkImage;
+  src: SkRect;
+}
+let treeSprites: TreeSprite[] | null = null;
 let treeSpriteLoading = false;
+
+async function decodeTreeSprite(mod: number): Promise<TreeSprite | null> {
+  try {
+    const resolved = RNImage.resolveAssetSource(mod);
+    if (!resolved?.uri) return null;
+    const data = await Skia.Data.fromURI(resolved.uri);
+    const img = data ? Skia.Image.MakeImageFromEncoded(data) : null;
+    return img ? { img, src: Skia.XYWHRect(0, 0, img.width(), img.height()) } : null;
+  } catch {
+    return null;
+  }
+}
 
 export function warmTreeSprite(): void {
   if (treeSpriteLoading) return;
   treeSpriteLoading = true;
-  const resolved = RNImage.resolveAssetSource(require('../../assets/tree_oak.png'));
-  if (!resolved?.uri) return;
-  Skia.Data.fromURI(resolved.uri)
-    .then((data) => {
-      const img = data ? Skia.Image.MakeImageFromEncoded(data) : null;
-      if (!img) return;
-      treeSprite = { img, src: Skia.XYWHRect(0, 0, img.width(), img.height()) };
-      // Force re-rasterization of cached terrain tree layer with the loaded PNG sprite
+  Promise.all([
+    decodeTreeSprite(require('../../assets/tree_oak.png')),
+    decodeTreeSprite(require('../../assets/tree_olive.png')),
+    decodeTreeSprite(require('../../assets/tree_pine.png')),
+  ])
+    .then((list) => {
+      const loaded = list.filter((x): x is TreeSprite => x !== null);
+      if (!loaded.length) return;
+      treeSprites = loaded;
+      // Force re-rasterization of cached terrain tree layer with the loaded PNG sprites
       for (const k of Object.keys(treesImgCache)) delete treesImgCache[k];
     })
     .catch(() => {});
@@ -671,13 +689,14 @@ export function drawTrees(
   if (!treeSpriteLoading) warmTreeSprite();
   const p = getPaints();
 
-  // Render photographic top-down oak tree sprites + matching cast shadows when decoded
-  if (treeSprite) {
-    const { img, src } = treeSprite;
+  // Render mixed photographic top-down oak, golden-olive & pine tree sprites + cast shadows
+  if (treeSprites && treeSprites.length > 0) {
+    const nSprites = treeSprites.length;
     for (let i = 0; i < trees.length; i++) {
       if (shatteredIds?.has(i)) continue;
       const t = trees[i];
       if (!visible(t.x, t.y, t.r + 35)) continue;
+      const { img, src } = treeSprites[(i + t.shade) % nSprites];
       const rot = (i * 137.5) % 360;
       const flipX = i % 2 === 0 ? 1 : -1;
       const sr = t.r * 1.18;
@@ -692,6 +711,7 @@ export function drawTrees(
       if (shatteredIds?.has(i)) continue;
       const t = trees[i];
       if (!visible(t.x, t.y, t.r + 35)) continue;
+      const { img, src } = treeSprites[(i + t.shade) % nSprites];
       const rot = (i * 137.5) % 360;
       const flipX = i % 2 === 0 ? 1 : -1;
       const cr = t.r * 1.28;
