@@ -125,6 +125,8 @@ let cache: {
   leafShardPath: SkPath;
   woodSplinterPath: SkPath;
   flameTonguePath: SkPath;
+  vortexBandPath: SkPath;
+  vortexStreakPath: SkPath;
   fill: Record<string, SkPaint>;
   outline: SkPaint;
   font: SkFont;
@@ -257,6 +259,23 @@ function getMissileStyles(): Record<PlaneType, MissileStyle> {
   return missileStylesCache;
 }
 
+function spiralRibbonPath(rIn: number, rSpan: number, turnsRad: number, maxHalfW: number): SkPath {
+  const steps = 20;
+  const ptsOut: string[] = [];
+  const ptsIn: string[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const r = rIn + u * rSpan;
+    const theta = (1 - u) * turnsRad;
+    const w = maxHalfW * Math.sin(u * Math.PI) + 0.008;
+    const cs = Math.cos(theta);
+    const sn = Math.sin(theta);
+    ptsOut.push(`${i === 0 ? 'M' : 'L'} ${((r + w) * cs).toFixed(3)} ${((r + w) * sn).toFixed(3)}`);
+    ptsIn.unshift(`L ${((r - w) * cs).toFixed(3)} ${((r - w) * sn).toFixed(3)}`);
+  }
+  return Skia.Path.MakeFromSVGString(`${ptsOut.join(' ')} ${ptsIn.join(' ')} Z`)!;
+}
+
 function getCache() {
   if (cache) return cache;
   const font = matchFont({ fontFamily: 'sans-serif', fontSize: 13, fontWeight: 'bold' });
@@ -325,6 +344,8 @@ function getCache() {
     leafShardPath: Skia.Path.MakeFromSVGString('M -0.9 0 Q 0 -0.65 1.05 0 Q 0 0.65 -0.9 0 Z')!,
     woodSplinterPath: polyPath([[-1.1, -0.1], [1.2, 0], [-1.0, 0.14]]),
     flameTonguePath: Skia.Path.MakeFromSVGString('M -0.45 -0.22 Q 0.25 -0.36 1.28 0 Q 0.25 0.36 -0.45 0.22 Q -0.72 0 -0.45 -0.22 Z')!,
+    vortexBandPath: spiralRibbonPath(0.21, 0.77, 2.55, 0.055),
+    vortexStreakPath: spiralRibbonPath(0.19, 0.74, 3.15, 0.022),
     fill: {},
     outline: paint('#1b1b2f', 0.12),
     font,
@@ -423,6 +444,15 @@ function getCache() {
       hdrFlameTongue: radialPaint(['#ffffff', '#fde047', '#ff6b00', 'rgba(220,30,0,0)'], [0, 0.3, 0.68, 1]),
       blastRingWarm: paint('#ffecb3', 3.4, 0.9),
       blastRingOuter: paint('#ff9800', 2.0, 0.7),
+      // Realistic tornado / typhoon vortex shaders
+      vortexOuterCloud: radialPaint(['rgba(8,20,38,0.6)', 'rgba(18,40,68,0.46)', 'rgba(42,88,128,0.22)', 'rgba(14,116,144,0)'], [0, 0.36, 0.74, 1]),
+      vortexFunnelWall: radialPaint(['rgba(3,8,18,0.88)', 'rgba(10,24,42,0.72)', 'rgba(186,230,253,0.72)', 'rgba(56,120,165,0.45)', 'rgba(15,23,42,0)'], [0, 0.24, 0.45, 0.74, 1]),
+      vortexWaterSpray: radialPaint(['rgba(255,255,255,0.82)', 'rgba(186,230,253,0.46)', 'rgba(56,189,248,0.16)', 'rgba(56,189,248,0)'], [0, 0.34, 0.7, 1]),
+      vortexArmDark: paint('rgba(10,22,40,0.46)'),
+      vortexArmMist: paint('rgba(203,234,252,0.34)'),
+      vortexArmStreak: paint('rgba(240,249,255,0.54)'),
+      vortexDebris: paint('#0f172a', 0, 0.78),
+      vortexFoamDot: paint('#e0f2fe', 0, 0.88),
     },
   };
   return cache;
@@ -2756,12 +2786,8 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
   for (const h of getMapHazards(w.config, w.time)) {
     if (!visible(h.x, h.y, h.r + 40)) continue;
     if (h.kind === 'thunderstorm') {
-      const stormDark = fillFor('#0f172a');
-      stormDark.setAlphaf(0.42);
-      canvas.drawCircle(h.x, h.y, h.r, stormDark);
-      stormDark.setAlphaf(0.32);
-      canvas.drawCircle(h.x + 28, h.y - 22, h.r * 0.72, stormDark);
-      stormDark.setAlphaf(1);
+      drawRadialCircle(canvas, h.x, h.y, h.r * 1.08, c.p.vortexOuterCloud, 0.85);
+      drawRadialCircle(canvas, h.x + 28, h.y - 22, h.r * 0.78, c.p.hdrSmokeCloud, 0.55);
       // Tailwind streaks across storm zone
       const wNorm = Math.hypot(h.vx, h.vy) || 1;
       const wx = h.vx / wNorm;
@@ -2792,25 +2818,71 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
         canvas.drawCircle(h.x, h.y, 18, c.p.spark);
       }
     } else {
-      // Spinning Ocean Typhoon Cyclone slingshot ring
-      const spin = time * 2.4 * (h.vx >= 0 ? 1 : -1);
-      const vortexFill = fillFor('#00e5ff');
-      vortexFill.setAlphaf(0.11);
-      canvas.drawCircle(h.x, h.y, h.r, vortexFill);
-      vortexFill.setAlphaf(1);
-      const spiralP = strokeFor('#bae6fd', 2.4);
-      spiralP.setAlphaf(0.55);
-      for (let arm = 0; arm < 4; arm++) {
-        const a0 = spin + (arm / 4) * Math.PI * 2;
-        for (let seg = 0; seg < 4; seg++) {
-          const r0 = h.innerR + seg * 40;
-          const r1 = h.innerR + (seg + 1) * 40;
-          const t0 = a0 + seg * 0.45;
-          const t1 = a0 + (seg + 1) * 0.45;
-          canvas.drawLine(h.x + Math.cos(t0) * r0, h.y + Math.sin(t0) * r0, h.x + Math.cos(t1) * r1, h.y + Math.sin(t1) * r1, spiralP);
-        }
+      // Realistic Supercell Ocean Tornado / Typhoon Vortex
+      const swirlDir = h.vx >= 0 ? 1 : -1;
+      const wobbleX = Math.cos(time * 3.4 + h.id * 2.1) * 7;
+      const wobbleY = Math.sin(time * 3.9 + h.id * 2.1) * 7;
+
+      // 1) Outer atmospheric pressure depression & dark storm shadow
+      drawRadialCircle(canvas, h.x, h.y, h.r * 1.14, c.p.vortexOuterCloud, 0.95);
+
+      // 2) Heavy outer supercell cloud rainbands (slow differential rotation)
+      const spinOuterDeg = ((time * 1.6 * swirlDir) * 180) / Math.PI;
+      for (let arm = 0; arm < 5; arm++) {
+        canvas.save();
+        canvas.translate(h.x, h.y);
+        canvas.rotate(spinOuterDeg + arm * 72, 0, 0);
+        canvas.scale(h.r * 0.98, h.r * 0.98 * swirlDir);
+        canvas.drawPath(c.vortexBandPath, c.p.vortexArmDark);
+        canvas.restore();
       }
-      spiralP.setAlphaf(1);
+
+      // 3) Mid-level spiraling condensation mist & frothy ocean spray bands
+      const spinMidDeg = ((time * 2.85 * swirlDir) * 180) / Math.PI;
+      for (let arm = 0; arm < 6; arm++) {
+        canvas.save();
+        canvas.translate(h.x + wobbleX * 0.25, h.y + wobbleY * 0.25);
+        canvas.rotate(spinMidDeg + arm * 60 + 18, 0, 0);
+        canvas.scale(h.r * 0.84, h.r * 0.84 * swirlDir);
+        canvas.drawPath(c.vortexBandPath, c.p.vortexArmMist);
+        canvas.restore();
+      }
+
+      // 4) Whipping high-velocity inner wind-shear filaments around eyewall
+      const spinFastDeg = ((time * 4.7 * swirlDir) * 180) / Math.PI;
+      for (let arm = 0; arm < 6; arm++) {
+        canvas.save();
+        canvas.translate(h.x + wobbleX * 0.55, h.y + wobbleY * 0.55);
+        canvas.rotate(spinFastDeg + arm * 60, 0, 0);
+        canvas.scale(h.r * 0.72, h.r * 0.72 * swirlDir);
+        canvas.drawPath(c.vortexStreakPath, c.p.vortexArmStreak);
+        canvas.restore();
+      }
+
+      // 5) Orbiting sea-spray mist clouds & swept debris following Rankine orbital speed
+      for (let i = 0; i < 8; i++) {
+        const normR = 0.24 + (i / 8) * 0.62;
+        const orbR = h.r * normR;
+        const omega = (3.4 / (0.35 + normR)) * swirlDir;
+        const ang = time * omega + i * 2.35;
+        const px = h.x + Math.cos(ang) * orbR + wobbleX * (1 - normR);
+        const py = h.y + Math.sin(ang) * orbR + wobbleY * (1 - normR);
+        const puffA = 0.38 + 0.18 * Math.sin(time * 5 + i);
+        drawRadialCircle(canvas, px, py, 16 + (i % 3) * 6, c.p.vortexWaterSpray, puffA);
+        // Tightly swept debris & foam specks
+        const dAng = ang + 0.45 * swirlDir;
+        const dR = h.innerR * (0.9 + (i % 4) * 0.38);
+        canvas.drawCircle(h.x + wobbleX + Math.cos(dAng) * dR, h.y + wobbleY + Math.sin(dAng) * dR, 2.2 + (i % 2), i % 2 === 0 ? c.p.vortexFoamDot : c.p.vortexDebris);
+      }
+
+      // 6) 3D tilted tornado funnel column & dark low-pressure eye
+      drawRadialCircle(canvas, h.x + wobbleX * 0.65, h.y + wobbleY * 0.65, h.innerR * 2.35, c.p.vortexFunnelWall, 0.96);
+      drawRadialCircle(canvas, h.x + wobbleX * 1.15, h.y + wobbleY * 1.15, h.innerR * 1.38, c.p.vortexFunnelWall, 0.92);
+
+      // Subtle atmospheric static flash inside turbulent eyewall collar
+      if (Math.sin(time * 14 + h.id * 5) + Math.cos(time * 7.7) > 1.52) {
+        drawRadialCircle(canvas, h.x + wobbleX, h.y + wobbleY, h.innerR * 1.05, c.p.vortexWaterSpray, 0.58);
+      }
     }
   }
 

@@ -1,5 +1,5 @@
 /// <reference types="jest" />
-import { configFor, createClouds, createWorld, findAutoFireTarget, findLockTarget, getMapHazards, getRunway, REARM_DAMAGE_MULT, REARM_MISSILES, speedMult, step, DT, FLAG_RETURN_TIME } from '../world';
+import { configFor, createClouds, createWorld, cycloneWindAt, findAutoFireTarget, findLockTarget, getMapHazards, getRunway, REARM_DAMAGE_MULT, REARM_MISSILES, speedMult, step, DT, FLAG_RETURN_TIME } from '../world';
 import { botInput } from '../bots';
 import { IDLE_INPUT, Input, PlayerSlot, World } from '../types';
 import { PLANES, SPECIALS } from '../planes';
@@ -129,6 +129,17 @@ describe('maps', () => {
     wo.planes[0].x = cyc.x + cyc.innerR + 20;
     wo.planes[0].y = cyc.y;
     expect(speedMult(wo, wo.planes[0])).toBeGreaterThan(1.3);
+
+    // Rankine vortex wind pulls inward and accelerates tangentially near the eyewall, curving projectiles
+    const outerWind = cycloneWindAt(cyc, cyc.x + cyc.innerR * 1.3, cyc.y);
+    expect(outerWind.factor).toBeGreaterThan(0.5);
+    expect(outerWind.vx).toBeLessThan(0); // inward radial suction toward cyclone center
+    expect(Math.abs(outerWind.vy)).toBeGreaterThan(150); // strong tangential swirl
+    expect(cycloneWindAt(cyc, cyc.x + cyc.r + 5, cyc.y).factor).toBe(0);
+
+    wo.bullets.push({ id: 999, owner: 'a', team: 0, x: cyc.x + cyc.innerR * 1.2, y: cyc.y, vx: 300, vy: 0, dmg: 5, life: 1 });
+    step(wo, {});
+    expect(wo.bullets[0].vy).not.toBe(0);
   });
 
   test('flying into a rock bounces and damages the plane', () => {

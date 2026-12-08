@@ -1688,9 +1688,91 @@ function stepStructures(w: World, dt: number): void {
   }
 }
 
+/**
+ * Rankine-Burgers vortex wind vector at (x, y) inside a cyclone/tornado hazard.
+ * Tangential swirl peaks sharply near the eyewall (innerR * 1.15) and blends smoothly to zero at h.r;
+ * outer bands pull inward while the tight core eye gently buffers against center singularity.
+ */
+export function cycloneWindAt(h: MapHazard, x: number, y: number): { vx: number; vy: number; factor: number } {
+  const dx = x - h.x;
+  const dy = y - h.y;
+  const d2 = dx * dx + dy * dy;
+  if (d2 >= h.r * h.r) return { vx: 0, vy: 0, factor: 0 };
+  const d = Math.max(1, Math.sqrt(d2));
+  const eyeR = Math.max(1, h.innerR * 1.15);
+  const swirlDir = h.vx >= 0 ? 1 : -1;
+  const rx = dx / d;
+  const ry = dy / d;
+  const tx = -ry * swirlDir;
+  const ty = rx * swirlDir;
+
+  let factor: number;
+  if (d < eyeR) {
+    factor = d / eyeR;
+  } else {
+    const outerDecay = Math.max(0, 1 - (d - eyeR) / Math.max(1, h.r - eyeR));
+    factor = Math.min(1, (eyeR / d) * 0.55 + outerDecay * 0.45);
+  }
+  const edgeSmooth = Math.min(1, (h.r - d) / Math.max(1, h.r * 0.18));
+  factor *= edgeSmooth;
+
+  const tanSpd = 295 * factor;
+  const coreWallR = h.innerR * 0.85;
+  const radSpd = d >= coreWallR ? -88 * factor : 58 * (1 - d / coreWallR);
+
+  return {
+    vx: tx * tanSpd + rx * radSpd,
+    vy: ty * tanSpd + ry * radSpd,
+    factor,
+  };
+}
+
 function stepHazards(w: World, dt: number): void {
   const hazards = getMapHazards(w.config, w.time);
   for (const h of hazards) {
+    if (h.kind === 'cyclone') {
+      for (const p of w.planes) {
+        if (!p.alive || p.landing) continue;
+        const wind = cycloneWindAt(h, p.x, p.y);
+        if (wind.factor <= 0) continue;
+
+        p.x += wind.vx * dt;
+        p.y += wind.vy * dt;
+
+        // Crosswind nose shear gently twists aircraft heading into the swirling flow
+        const windAng = Math.atan2(wind.vy, wind.vx);
+        const crossAngle = angleDiff(p.angle, windAng);
+        const turnRate = PLANES[p.type].turnRate;
+        const shearTorque = Math.sin(crossAngle) * wind.factor * Math.max(0.35, 1.12 - turnRate * 0.08);
+        p.angle = wrapAngle(p.angle + shearTorque * dt);
+
+        // Tailwind slingshot momentum & eyewall wing buffet turbulence
+        const tailAlign = Math.cos(crossAngle);
+        const stats = PLANES[p.type];
+        p.speed = clamp(p.speed + tailAlign * wind.factor * 78 * dt, stats.minSpeed * 0.85, stats.maxSpeed * 1.48);
+        const turb = Math.sin(w.time * 18 + (p.id.charCodeAt(0) || 1) * 1.7) * 0.28 * wind.factor;
+        p.bank = clamp((p.bank ?? 0) + turb * dt * 8, -1, 1);
+      }
+
+      // Curve bullets & missiles flying through the tornado vortex
+      for (const b of w.bullets) {
+        const wind = cycloneWindAt(h, b.x, b.y);
+        if (wind.factor <= 0) continue;
+        b.vx += wind.vx * 1.85 * dt;
+        b.vy += wind.vy * 1.85 * dt;
+      }
+      for (const m of w.missiles) {
+        const wind = cycloneWindAt(h, m.x, m.y);
+        if (wind.factor <= 0) continue;
+        m.x += wind.vx * 0.65 * dt;
+        m.y += wind.vy * 0.65 * dt;
+        const windAng = Math.atan2(wind.vy, wind.vx);
+        m.angle = wrapAngle(m.angle + Math.sin(angleDiff(m.angle, windAng)) * wind.factor * 1.15 * dt);
+      }
+      continue;
+    }
+
+    // Farmland thunderstorm tailwind & inner lightning strike
     for (const p of w.planes) {
       if (!p.alive || p.landing) continue;
       const dx = p.x - h.x;
@@ -1698,25 +1780,12 @@ function stepHazards(w: World, dt: number): void {
       const d2 = dx * dx + dy * dy;
       if (d2 > h.r * h.r) continue;
       const d = Math.max(1, Math.sqrt(d2));
-
-      if (h.kind === 'cyclone') {
-        // Tangential ocean cyclone slingshot force pushing jet along the spiral rim
-        const swirlDir = h.vx >= 0 ? 1 : -1;
-        const tanX = (-dy / d) * swirlDir;
-        const tanY = (dx / d) * swirlDir;
-        const strength = (1 - Math.abs(d - h.r * 0.55) / h.r) * 185;
-        p.x += tanX * Math.max(40, strength) * dt;
-        p.y += tanY * Math.max(40, strength) * dt;
-      } else {
-        // Farmland thunderstorm tailwind push
-        p.x += h.vx * 0.45 * dt;
-        p.y += h.vy * 0.45 * dt;
-        // Tight inner eye lightning strike zap (telegraphed by buildup ring)
-        if (h.striking && d <= h.innerR && w.time >= p.shieldUntil && w.time >= p.spawnProtectUntil && (w.tick % 6 === 0)) {
-          damage(w, p, 5, null, 'zone');
-          p.stunUntil = Math.max(p.stunUntil ?? 0, w.time + 0.55);
-          w.events.push({ t: 'hit', x: p.x, y: p.y, dmg: 5, victim: p.id });
-        }
+      p.x += h.vx * 0.45 * dt;
+      p.y += h.vy * 0.45 * dt;
+      if (h.striking && d <= h.innerR && w.time >= p.shieldUntil && w.time >= p.spawnProtectUntil && (w.tick % 6 === 0)) {
+        damage(w, p, 5, null, 'zone');
+        p.stunUntil = Math.max(p.stunUntil ?? 0, w.time + 0.55);
+        w.events.push({ t: 'hit', x: p.x, y: p.y, dmg: 5, victim: p.id });
       }
     }
   }
