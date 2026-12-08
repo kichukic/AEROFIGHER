@@ -1384,7 +1384,7 @@ export class FxSystem {
       if (f.kind === 'groundSmoke' || f.kind === 'smokePuff' || f.kind === 'missileSmoke') {
         f.vx = (f.vx ?? 0) * 0.95;
         f.vy = (f.vy ?? 0) * 0.95;
-        f.radius = (f.radius ?? 14) * (1 + dt * (f.kind === 'missileSmoke' ? 1.45 : 1.15));
+        f.radius = (f.radius ?? 14) * (1 + dt * (f.kind === 'missileSmoke' ? 0.65 : 1.15));
       }
       if (f.kind === 'groundFireball') {
         f.vx = (f.vx ?? 0) * 0.92;
@@ -1536,14 +1536,14 @@ export class FxSystem {
         const tailX = mi.x - cosM * 14;
         const tailY = mi.y - sinM * 14;
         this.list.push({
-          x: tailX - cosM * 3,
-          y: tailY - sinM * 3,
-          vx: -cosM * 26 + (Math.random() - 0.5) * 20,
-          vy: -sinM * 26 + (Math.random() - 0.5) * 20,
+          x: tailX - cosM * 2,
+          y: tailY - sinM * 2,
+          vx: -cosM * 24 + (Math.random() - 0.5) * 14,
+          vy: -sinM * 24 + (Math.random() - 0.5) * 14,
           age: 0,
-          life: 0.72 + Math.random() * 0.34,
+          life: 0.48 + Math.random() * 0.22,
           kind: 'missileSmoke',
-          radius: 5.0 + Math.random() * 2.6,
+          radius: 2.8 + Math.random() * 1.4,
           angle: Math.random() * Math.PI * 2,
           vAngle: (Math.random() - 0.5) * 1.6,
         });
@@ -2877,13 +2877,13 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
     const mFlicker = 0.88 + Math.sin(time * 55 + mi.id * 3) * 0.22;
 
     if (tornadoSprites.missileSmoke) {
-      const smokeLen = 22 * (0.94 + Math.sin(time * 24 + mi.id) * 0.08);
-      drawSpriteBox(canvas, tornadoSprites.missileSmoke, -15 - smokeLen, 0, smokeLen, 9.5, 0, 0.86, c.p.tornadoSprite);
+      const smokeLen = 11 * (0.94 + Math.sin(time * 24 + mi.id) * 0.08);
+      drawSpriteBox(canvas, tornadoSprites.missileSmoke, -13 - smokeLen, 0, smokeLen, 4.5, 0, 0.72, c.p.tornadoSprite);
     }
 
     if (tornadoSprites.missileFlame) {
-      const flameHalfW = 14.5 * mFlicker;
-      const flameHalfH = 7.8 * (0.94 + Math.cos(time * 42 + mi.id) * 0.08);
+      const flameHalfW = 11.5 * mFlicker;
+      const flameHalfH = 5.4 * (0.94 + Math.cos(time * 42 + mi.id) * 0.08);
       drawSpriteBox(canvas, tornadoSprites.missileFlame, -11.5 - flameHalfW * 0.84, 0, flameHalfW, flameHalfH, 0, 0.96, c.p.tornadoSprite);
     } else {
       const coneLen = 19 * mFlicker;
@@ -3415,10 +3415,10 @@ export function drawFrame(canvas: SkCanvas, s: GameSession, fx: FxSystem, cam: C
       canvas.drawCircle(f.x, f.y, (f.radius ?? 2) * (1 + t * 1.6), c.p.trail);
       c.p.trail.setAlphaf(0.35);
     } else if (f.kind === 'missileSmoke') {
-      const rad = (f.radius ?? 6) * (0.95 + t * 1.75);
-      const alpha = Math.max(0, (1 - Math.pow(t, 1.2)) * 0.78);
+      const rad = (f.radius ?? 3.4) * (0.85 + t * 1.05);
+      const alpha = Math.max(0, (1 - Math.pow(t, 1.2)) * 0.62);
       if (tornadoSprites.missileSmokePuff) {
-        drawCenteredSprite(canvas, tornadoSprites.missileSmokePuff, f.x, f.y, rad * 1.35, ((f.angle ?? 0) * 180) / Math.PI, 1, alpha, c.p.tornadoSprite);
+        drawCenteredSprite(canvas, tornadoSprites.missileSmokePuff, f.x, f.y, rad * 1.05, ((f.angle ?? 0) * 180) / Math.PI, 1, alpha, c.p.tornadoSprite);
       } else {
         drawRadialCircle(canvas, f.x, f.y, rad, c.p.hdrSmokeCloud, alpha * 0.65);
       }
