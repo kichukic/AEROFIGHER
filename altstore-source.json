@@ -22,10 +22,10 @@
       "versions": [
         {
           "version": "1.0.62",
-          "date": "2026-12-08T08:49:02Z",
+          "date": "2026-12-09T07:21:05Z",
           "localizedDescription": "AeroFighter 1.0.62 \u2014 free sideload build.",
-          "downloadURL": "https://github.com/kichukic/AEROFIGHER/releases/download/v1.0.62/AeroFighter.ipa",
-          "size": 16746514,
+          "downloadURL": "https://github.com/kichukic/AEROFIGHER/releases/download/v1.0.63/AeroFighter.ipa",
+          "size": 25040326,
           "minOSVersion": "16.4"
         },
         {
@@ -52,10 +52,10 @@
         }
       },
       "version": "1.0.62",
-      "versionDate": "2026-12-08T08:49:02Z",
+      "versionDate": "2026-12-09T07:21:05Z",
       "versionDescription": "AeroFighter 1.0.62 \u2014 free sideload build.",
-      "downloadURL": "https://github.com/kichukic/AEROFIGHER/releases/download/v1.0.62/AeroFighter.ipa",
-      "size": 16746514
+      "downloadURL": "https://github.com/kichukic/AEROFIGHER/releases/download/v1.0.63/AeroFighter.ipa",
+      "size": 25040326
     }
   ],
   "news": []
