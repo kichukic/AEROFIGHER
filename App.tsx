@@ -13,7 +13,7 @@ import { ResultsScreen } from './src/screens/ResultsScreen';
 import { GameScreen } from './src/game/GameScreen';
 import { theme } from './src/screens/ui';
 import { initAudio } from './src/game/audio';
-import { checkForUpdate, type Update } from './src/api/updates';
+import { checkForUpdate, checkForUpdateDetailed, type Update } from './src/api/updates';
 import { AccountSession, getStoredSession } from './src/api/account';
 import { UpdatePrompt } from './src/screens/UpdatePrompt';
 
@@ -78,7 +78,11 @@ export default function App() {
         <>
           {screen === 'home' && (
             <HomeScreen
-              onCheckUpdate={() => checkForUpdate(true).then((u) => { if (u) setUpdate(u); }).catch(() => {})}
+              onCheckUpdate={async () => {
+                const res = await checkForUpdateDetailed(true);
+                if (res.status === 'update') setUpdate(res.update);
+                return res;
+              }}
               onSignedOut={() => setAccount(null)}
             />
           )}

@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Controls } from '../game/Controls';
 import { playSfx } from '../game/audio';
-import { installedVersionName } from '../api/updates';
+import { installedVersionCode, installedVersionName, type UpdateCheckResult } from '../api/updates';
 import { resetControlsLayout, setBotDifficulty, setControlsOpacity, setOrientation, setStickMode, toggleSound, toggleVibration, useApp } from '../store/app';
 import { DIFFICULTY_OPTIONS } from './common';
 import { theme } from './ui';
@@ -11,7 +12,7 @@ interface SettingsModalProps {
   onClose: () => void;
   onOpenControlsEditor: () => void;
   onOpenGuide?: () => void;
-  onCheckUpdate?: () => void;
+  onCheckUpdate?: () => Promise<UpdateCheckResult | void> | void;
 }
 
 const OPACITY_STEPS = [0.4, 0.6, 0.8, 1];
@@ -30,6 +31,47 @@ export function SettingsModal({
   const isLandscape = orientation === 'landscape';
   const controlOpacity = useApp((s) => s.controlPrefs.opacity);
   const stickMode = useApp((s) => s.controlPrefs.stickMode);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateMsg, setUpdateMsg] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
+
+  const handleClose = () => {
+    setCheckingUpdate(false);
+    setUpdateMsg(null);
+    onClose();
+  };
+
+  const handleCheckUpdate = async () => {
+    if (!onCheckUpdate || checkingUpdate) return;
+    setCheckingUpdate(true);
+    setUpdateMsg(null);
+    try {
+      const res = await onCheckUpdate();
+      if (!res) {
+        onClose();
+        return;
+      }
+      if (res.status === 'update') {
+        onClose();
+      } else if (res.status === 'up-to-date') {
+        setUpdateMsg({
+          text: `✓ UP TO DATE — v${res.installedVersion} (#${res.installedCode}) · latest v${res.remoteVersion} (#${res.remoteCode})`,
+          tone: 'ok',
+        });
+      } else {
+        setUpdateMsg({
+          text: `⚠ UPDATE CHECK FAILED — ${res.reason}`,
+          tone: 'err',
+        });
+      }
+    } catch (e) {
+      setUpdateMsg({
+        text: `⚠ UPDATE CHECK FAILED — ${String((e as Error)?.message ?? e)}`,
+        tone: 'err',
+      });
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const switchOrientation = (target: 'portrait' | 'landscape') => {
     if (sound && target !== orientation) playSfx('special', 0.4);
@@ -37,16 +79,16 @@ export function SettingsModal({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
       <View style={styles.backdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
         <View style={styles.card}>
           <View style={styles.header}>
             <View>
               <Text style={styles.title}>⚙ SETTINGS</Text>
-              <Text style={styles.subtitle}>AUDIO · DISPLAY · CONTROLS · v{installedVersionName()}</Text>
+              <Text style={styles.subtitle}>AUDIO · DISPLAY · CONTROLS · v{installedVersionName()} (#{installedVersionCode()})</Text>
             </View>
-            <Pressable onPress={onClose} hitSlop={10} style={styles.closeBtn}>
+            <Pressable onPress={handleClose} hitSlop={10} style={styles.closeBtn}>
               <Text style={styles.closeText}>[X]</Text>
             </Pressable>
           </View>
@@ -190,21 +232,26 @@ export function SettingsModal({
             ) : null}
             {onCheckUpdate ? (
               <Pressable
-                onPress={() => {
-                  onClose();
-                  onCheckUpdate();
-                }}
-                style={({ pressed }) => [styles.toggleBtn, styles.activeCyan, pressed && { opacity: 0.75 }]}
+                onPress={handleCheckUpdate}
+                disabled={checkingUpdate}
+                style={({ pressed }) => [styles.toggleBtn, styles.activeCyan, checkingUpdate && { opacity: 0.6 }, pressed && { opacity: 0.75 }]}
               >
-                <Text style={[styles.toggleText, { color: theme.cyan }]}>⬇ CHECK UPDATE</Text>
+                <Text style={[styles.toggleText, { color: theme.cyan }]}>{checkingUpdate ? 'CHECKING...' : '⬇ CHECK UPDATE'}</Text>
               </Pressable>
             ) : null}
           </View>
           ) : null}
+          {updateMsg ? (
+            <View style={[styles.updateStatusBox, updateMsg.tone === 'err' ? styles.updateStatusErr : styles.updateStatusOk]}>
+              <Text style={[styles.updateStatusText, { color: updateMsg.tone === 'err' ? '#fda4af' : '#6ef2be' }]}>
+                {updateMsg.text}
+              </Text>
+            </View>
+          ) : null}
 
           </ScrollView>
 
-          <Pressable onPress={onClose} style={({ pressed }) => [styles.doneBtn, pressed && { opacity: 0.85 }]}>
+          <Pressable onPress={handleClose} style={({ pressed }) => [styles.doneBtn, pressed && { opacity: 0.85 }]}>
             <Text style={styles.doneBtnText}>DONE</Text>
           </Pressable>
         </View>
@@ -365,6 +412,27 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '900',
     letterSpacing: 1,
+  },
+  updateStatusBox: {
+    marginTop: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  updateStatusOk: {
+    backgroundColor: 'rgba(6, 40, 32, 0.75)',
+    borderColor: 'rgba(46, 229, 157, 0.55)',
+  },
+  updateStatusErr: {
+    backgroundColor: 'rgba(60, 18, 28, 0.75)',
+    borderColor: 'rgba(251, 113, 133, 0.55)',
+  },
+  updateStatusText: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+    textAlign: 'center',
   },
   editorScreen: {
     flex: 1,

@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { go, hostGame, refreshProgression, setName, setPlaneType, toggleSound, toggleVibration, useApp } from '../store/app';
+import type { UpdateCheckResult } from '../api/updates';
 import { PLANES, PLANE_TYPES } from '../sim/planes';
 import { ErrorBanner, theme } from './ui';
 import { HangarShowcase, PLANE_LORE } from './HangarShowcase';
@@ -49,7 +50,7 @@ function randomCallsign(): string {
   return `${name}-${num}`;
 }
 
-export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () => void; onSignedOut?: () => void } = {}) {
+export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () => Promise<UpdateCheckResult | void> | void; onSignedOut?: () => void } = {}) {
   const { width, height } = useWindowDimensions();
   const name = useApp((s) => s.playerName);
   const planeType = useApp((s) => s.planeType);
