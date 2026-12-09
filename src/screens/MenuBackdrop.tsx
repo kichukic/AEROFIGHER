@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useEffect, useMemo } from 'react';
+import { Image, StyleSheet, useWindowDimensions, View } from 'react-native';
 import {
   Canvas,
   createPicture,
@@ -8,8 +8,10 @@ import {
   Skia,
   SkPaint,
   SkPicture,
-  TileMode,
 } from '@shopify/react-native-skia';
+import { useSharedValue } from 'react-native-reanimated';
+
+const MENU_STORM_BG = require('../../assets/menu_storm_bg.jpg');
 
 interface BackdropPaints {
   grid: SkPaint;
@@ -58,39 +60,27 @@ function getPaints(): BackdropPaints {
  */
 export function MenuBackdrop() {
   const { width, height } = useWindowDimensions();
-  const [picture, setPicture] = useState<SkPicture | null>(null);
-  const rafRef = useRef<number | null>(null);
+  const emptyPic = useMemo(() => createPicture(() => {}, { width: 1, height: 1 }), []);
+  const picture = useSharedValue<SkPicture>(emptyPic);
 
   useEffect(() => {
     if (width <= 0 || height <= 0) return;
     let alive = true;
     const p = getPaints();
-    const bgPaint = Skia.Paint();
-    bgPaint.setShader(
-      Skia.Shader.MakeLinearGradient(
-        { x: 0, y: 0 },
-        { x: 0, y: height },
-        [Skia.Color('#020712'), Skia.Color('#06142a'), Skia.Color('#030915')],
-        [0, 0.45, 1],
-        TileMode.Clamp,
-      ),
-    );
-
     const t0 = performance.now();
     let lastDraw = 0;
+    let rafId = 0;
 
     const tick = (now: number) => {
       if (!alive) return;
-      // 24 FPS is plenty for a subtle ambient menu backdrop
-      if (now - lastDraw >= 40) {
+      // 20 FPS is plenty for the ambient radar sweep over the stormy sky/ocean
+      if (now - lastDraw >= 50) {
         lastDraw = now;
         const t = (now - t0) / 1000;
         const pic = createPicture(
           (canvas) => {
-            canvas.drawRect(Skia.XYWHRect(0, 0, width, height), bgPaint);
-
-            // Tactical coordinate grid
-            const step = 44;
+            // Subtle tactical grid
+            const step = 48;
             for (let x = 0; x < width; x += step) {
               canvas.drawLine(x, 0, x, height, (x / step) % 4 === 0 ? p.gridBold : p.grid);
             }
@@ -98,10 +88,10 @@ export function MenuBackdrop() {
               canvas.drawLine(0, y, width, y, (y / step) % 4 === 0 ? p.gridBold : p.grid);
             }
 
-            // Concentric radar rings centered behind the hangar
+            // Concentric radar rings centered behind hero area
             const rcx = width * 0.5;
-            const rcy = height * 0.44;
-            const maxR = Math.min(width, height) * 0.65;
+            const rcy = height * 0.42;
+            const maxR = Math.min(width, height) * 0.58;
             for (let i = 1; i <= 4; i++) {
               canvas.drawCircle(rcx, rcy, (maxR * i) / 4, p.ring);
             }
@@ -127,31 +117,26 @@ export function MenuBackdrop() {
               canvas.drawCircle(bx, by, 3, p.pip);
             }
 
-            // Drifting ambient cloud silhouettes
-            for (let ci = 0; ci < 5; ci++) {
-              const speed = 8 + ci * 3;
-              const cx = ((ci * 173 + t * speed) % (width + 180)) - 90;
-              const cy = height * (0.14 + ci * 0.17);
-              const cr = 34 + (ci % 3) * 14;
-              canvas.drawCircle(cx, cy, cr, p.cloud);
-              canvas.drawCircle(cx + cr * 0.65, cy + 5, cr * 0.72, p.cloud);
-              canvas.drawCircle(cx - cr * 0.6, cy + 6, cr * 0.65, p.cloud);
-            }
-
             // Distant patrol jet flyby with contrail
             const jetSpan = width + 220;
-            const jx = ((t * 48) % jetSpan) - 110;
-            const jy = height * 0.22 + Math.sin(t * 0.5) * 14;
-            canvas.drawLine(jx - 85, jy - 3, jx - 8, jy - 3, p.contrail);
-            canvas.drawLine(jx - 85, jy + 3, jx - 8, jy + 3, p.contrail);
+            const jx = ((t * 44) % jetSpan) - 110;
+            const jy = height * 0.19 + Math.sin(t * 0.5) * 12;
+            canvas.drawLine(jx - 75, jy - 2.5, jx - 8, jy - 2.5, p.contrail);
+            canvas.drawLine(jx - 75, jy + 2.5, jx - 8, jy + 2.5, p.contrail);
             const jetPath = Skia.Path.MakeFromSVGString(
-              `M ${jx + 10} ${jy} L ${jx - 6} ${jy - 7} L ${jx - 3} ${jy} L ${jx - 6} ${jy + 7} Z`,
+              `M ${jx + 9} ${jy} L ${jx - 5} ${jy - 6} L ${jx - 2} ${jy} L ${jx - 5} ${jy + 6} Z`,
             );
             if (jetPath) canvas.drawPath(jetPath, p.jet);
 
-            // Outer HUD corner brackets
-            const pad = 8;
+            // Outer HUD ruler ticks on left & right edges + corner brackets
+            const pad = 10;
             const len = 18;
+            const rMidY = height * 0.5;
+            for (let ry = -60; ry <= 60; ry += 10) {
+              const tw = ry % 30 === 0 ? 8 : 4;
+              canvas.drawLine(pad, rMidY + ry, pad + tw, rMidY + ry, p.bracket);
+              canvas.drawLine(width - pad, rMidY + ry, width - pad - tw, rMidY + ry, p.bracket);
+            }
             canvas.drawLine(pad, pad, pad + len, pad, p.bracket);
             canvas.drawLine(pad, pad, pad, pad + len, p.bracket);
             canvas.drawLine(width - pad, pad, width - pad - len, pad, p.bracket);
@@ -163,21 +148,36 @@ export function MenuBackdrop() {
           },
           { width, height },
         );
-        setPicture(pic);
+        picture.value = pic;
       }
-      rafRef.current = requestAnimationFrame(tick);
+      rafId = requestAnimationFrame(tick);
     };
 
-    rafRef.current = requestAnimationFrame(tick);
+    rafId = requestAnimationFrame(tick);
     return () => {
       alive = false;
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      cancelAnimationFrame(rafId);
     };
-  }, [width, height]);
+  }, [width, height, picture]);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      <Canvas style={StyleSheet.absoluteFill}>{picture ? <Picture picture={picture} /> : null}</Canvas>
+      <Image source={MENU_STORM_BG} style={StyleSheet.absoluteFill} resizeMode="cover" />
+      <View style={styles.scrim} />
+      <Canvas style={StyleSheet.absoluteFill}>
+        <Picture picture={picture} />
+      </Canvas>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  scrim: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(3, 10, 20, 0.34)',
+  },
+});

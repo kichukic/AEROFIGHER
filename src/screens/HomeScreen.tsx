@@ -1,14 +1,41 @@
 import { useEffect, useState } from 'react';
-import { Modal, Platform, Pressable, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
-import { go, hostGame, refreshProgression, setName, setPlaneType, useApp } from '../store/app';
+import {
+  Image,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { go, hostGame, refreshProgression, setName, setPlaneType, toggleSound, toggleVibration, useApp } from '../store/app';
+import { PLANES, PLANE_TYPES } from '../sim/planes';
 import { ErrorBanner, theme } from './ui';
 import { HangarShowcase, PLANE_LORE } from './HangarShowcase';
 import { MenuBackdrop } from './MenuBackdrop';
 import { ControlsEditorModal, SettingsModal } from './SettingsModal';
 import { AccountModal, AccountTab } from './AccountModal';
 import { AdminAnalyticsModal } from './AdminAnalyticsModal';
+import { AircraftMiniCard, TacticalPlate } from './TacticalPlate';
+import { PLANE_COIN_COSTS } from '../store/progression';
 import { AccountSession, fetchGlobalPeoples, getStoredSession, refreshCloudProfile, sendPlaytimeHeartbeat } from '../api/account';
 import { playSfx } from '../game/audio';
+
+const MENU_LOGO = require('../../assets/menu_logo.png');
+const MENU_SQUADRON_PORTRAIT = require('../../assets/menu_squadron_portrait.png');
+const MENU_HERO_LANDSCAPE = require('../../assets/menu_hero_landscape.png');
+const MENU_BTN_SOUND = require('../../assets/menu_btn_sound.png');
+const MENU_BTN_VIBE = require('../../assets/menu_btn_vibe.png');
+const MENU_BTN_CAM = require('../../assets/menu_btn_cam.png');
+const MENU_BTN_SETTINGS = require('../../assets/menu_btn_settings.png');
+const ICON_SOLO = require('../../assets/btn_special_dash.png');
+const ICON_HOST = require('../../assets/btn_missile.png');
+const ICON_JOIN = require('../../assets/btn_special_flare.png');
+const ICON_FIRE = require('../../assets/btn_fire.png');
 
 const COOL_CALLSIGNS = [
   'VIPER', 'MAVERICK', 'GHOST', 'PHANTOM', 'RAPTOR', 'COBRA',
@@ -23,16 +50,19 @@ function randomCallsign(): string {
 }
 
 export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () => void; onSignedOut?: () => void } = {}) {
+  const { width, height } = useWindowDimensions();
   const name = useApp((s) => s.playerName);
   const planeType = useApp((s) => s.planeType);
   const error = useApp((s) => s.error);
   const sound = useApp((s) => s.sound);
+  const vibration = useApp((s) => s.vibration);
   const orientation = useApp((s) => s.orientation);
   const progression = useApp((s) => s.progression);
   const [busy, setBusy] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showControlsEditor, setShowControlsEditor] = useState(false);
+  const [showHangar, setShowHangar] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const [showAdminAnalytics, setShowAdminAnalytics] = useState(false);
   const [accountTab, setAccountTab] = useState<AccountTab>('account');
@@ -74,359 +104,397 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
     setShowAccount(true);
   };
 
-  const xpProgress = (progression.xp % 1000) / 1000;
-
-  const renderSocialDeck = (compact?: boolean) => (
-    <View style={[styles.socialDeck, compact && { marginBottom: 6 }]}>
-      <Pressable
-        onPress={() => openAccountTab('friends')}
-        style={({ pressed }) => [
-          styles.socialCard,
-          socialStats.pendingIn > 0 ? styles.socialCardAlert : styles.socialCardEmerald,
-          pressed && { opacity: 0.78, transform: [{ scale: 0.97 }] },
-        ]}
-      >
-        <View style={styles.socialCardTop}>
-          <Text style={[styles.socialVal, { color: socialStats.pendingIn > 0 ? '#ffd23f' : '#2ee59d' }]}>
-            {socialStats.pendingIn > 0 ? `${socialStats.pendingIn} REQ` : `${socialStats.friends}`}
-          </Text>
-          {socialStats.pendingIn > 0 ? <View style={styles.reqDot} /> : null}
-        </View>
-        <Text style={styles.socialLbl}>FRIENDS</Text>
-      </Pressable>
-
-      <Pressable
-        onPress={() => openAccountTab('peoples')}
-        style={({ pressed }) => [
-          styles.socialCard,
-          styles.socialCardCyan,
-          pressed && { opacity: 0.78, transform: [{ scale: 0.97 }] },
-        ]}
-      >
-        <Text style={[styles.socialVal, { color: '#00e5ff' }]}>
-          {socialStats.totalPilots > 0 ? socialStats.totalPilots : 'FIND'}
-        </Text>
-        <Text style={styles.socialLbl}>PEOPLES</Text>
-      </Pressable>
-
-      <Pressable
-        onPress={() => openAccountTab('board')}
-        style={({ pressed }) => [
-          styles.socialCard,
-          styles.socialCardViolet,
-          pressed && { opacity: 0.78, transform: [{ scale: 0.97 }] },
-        ]}
-      >
-        <Text style={[styles.socialVal, { color: '#c084fc' }]}>TOP</Text>
-        <Text style={styles.socialLbl}>PILOTS</Text>
-      </Pressable>
-
-      <Pressable
-        onPress={() => openAccountTab('account')}
-        style={({ pressed }) => [
-          styles.socialCard,
-          styles.socialCardGold,
-          pressed && { opacity: 0.78, transform: [{ scale: 0.97 }] },
-        ]}
-      >
-        <Text style={[styles.socialVal, { color: '#ffd23f' }]} numberOfLines={1}>
-          🪙 {progression.coins}
-        </Text>
-        <View style={styles.xpBarTrack}>
-          <View style={[styles.xpBarFill, { width: `${Math.max(8, xpProgress * 100)}%` }]} />
-        </View>
-        <Text style={styles.socialLbl}>LV {progression.level}</Text>
-      </Pressable>
-    </View>
-  );
-
   const rollCallsign = () => {
     if (sound) playSfx('pickup', 0.5);
     setName(randomCallsign());
   };
 
-  const renderUtilityDock = (compact?: boolean) => (
-    <View style={[styles.utilityDock, compact && { marginBottom: 4, marginTop: 2 }]}>
-      {account?.isAdmin ? (
-        <Pressable
-          onPress={() => setShowAdminAnalytics(true)}
-          style={({ pressed }) => [styles.utilBtn, styles.pillBtnAdmin, pressed && { opacity: 0.72 }]}
-        >
-          <Text style={styles.pillBtnTextAdmin}>ADMIN</Text>
-        </Pressable>
-      ) : null}
+  const launchSolo = () => {
+    if (sound) playSfx('shoot', 0.4);
+    go('solo');
+  };
+
+  const launchHost = async () => {
+    if (sound) playSfx('shoot', 0.4);
+    setBusy(true);
+    try {
+      await hostGame();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const launchJoin = () => {
+    if (sound) playSfx('shoot', 0.4);
+    go('join');
+  };
+
+  const xpProgress = (progression.xp % 1000) / 1000;
+  const isLandscape = orientation === 'landscape' || width > height * 1.15;
+  const activeLore = PLANE_LORE[planeType];
+  const cardWidth = Math.max(102, Math.floor((width - 36) / 3));
+
+  const renderTopIcons = (compact?: boolean) => {
+    const iconSz = compact ? 34 : 38;
+    return (
+      <View style={styles.topRightCol}>
+        <View style={styles.iconBtnRow}>
+          <Pressable
+            onPress={() => {
+              toggleSound();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={sound ? 'Mute sound' : 'Unmute sound'}
+            style={({ pressed }) => [styles.octBtn, !sound && styles.octBtnOff, pressed && { transform: [{ scale: 0.92 }] }]}
+          >
+            <Image source={MENU_BTN_SOUND} style={{ width: iconSz, height: iconSz }} resizeMode="contain" />
+            {!sound ? <View style={styles.offSlash} /> : null}
+          </Pressable>
+
+          <Pressable
+            onPress={() => {
+              if (sound) playSfx('pickup', 0.35);
+              toggleVibration();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={vibration ? 'Disable vibration' : 'Enable vibration'}
+            style={({ pressed }) => [styles.octBtn, !vibration && styles.octBtnOff, pressed && { transform: [{ scale: 0.92 }] }]}
+          >
+            <Image source={MENU_BTN_VIBE} style={{ width: iconSz, height: iconSz }} resizeMode="contain" />
+            {!vibration ? <View style={styles.offSlash} /> : null}
+          </Pressable>
+
+          <Pressable
+            onPress={() => {
+              if (sound) playSfx('pickup', 0.4);
+              setShowControlsEditor(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Controls Layout"
+            style={({ pressed }) => [styles.octBtn, pressed && { transform: [{ scale: 0.92 }] }]}
+          >
+            <Image source={MENU_BTN_CAM} style={{ width: iconSz, height: iconSz }} resizeMode="contain" />
+          </Pressable>
+
+          <Pressable
+            onPress={() => {
+              if (sound) playSfx('pickup', 0.4);
+              setShowSettings(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Settings"
+            style={({ pressed }) => [styles.octBtn, pressed && { transform: [{ scale: 0.92 }] }]}
+          >
+            <Image source={MENU_BTN_SETTINGS} style={{ width: iconSz, height: iconSz }} resizeMode="contain" />
+          </Pressable>
+        </View>
+
+        <View style={styles.lanBadge}>
+          <View style={styles.statusDot} />
+          <Text style={styles.lanText}>LAN: READY // 30Hz</Text>
+        </View>
+      </View>
+    );
+  };
+
+  const renderPilotStrip = (compact?: boolean) => (
+    <View style={[styles.pilotStrip, compact && styles.pilotStripCompact]}>
+      <View style={[styles.levelPill, { borderColor: activeLore.color }]}>
+        <Text style={[styles.levelCode, { color: activeLore.color }]}>{activeLore.code}</Text>
+        <Text style={styles.levelNum}>LV {progression.level}</Text>
+      </View>
+      <TextInput
+        value={name}
+        onChangeText={setName}
+        style={[styles.callsignInput, compact && { fontSize: 12 }]}
+        maxLength={16}
+        placeholder="CALLSIGN"
+        placeholderTextColor={theme.dim}
+        autoCapitalize="characters"
+      />
+      <Pressable onPress={rollCallsign} style={({ pressed }) => [styles.rerollBtn, pressed && { opacity: 0.6 }]}>
+        <Text style={styles.rerollText}>REROLL</Text>
+      </Pressable>
+      <View style={styles.xpTrackMini}>
+        <View style={[styles.xpFillMini, { width: `${Math.max(10, xpProgress * 100)}%` }]} />
+      </View>
+    </View>
+  );
+
+  const renderSocialBar = (compact?: boolean) => (
+    <View style={[styles.socialRow, compact && { gap: 5 }]}>
+      <Pressable
+        onPress={() => openAccountTab('friends')}
+        style={({ pressed }) => [
+          styles.cmdMiniBtn,
+          socialStats.pendingIn > 0 ? styles.cmdMiniAlert : styles.cmdMiniEmerald,
+          pressed && { opacity: 0.78, transform: [{ scale: 0.97 }] },
+        ]}
+      >
+        <Text style={[styles.cmdMiniVal, { color: socialStats.pendingIn > 0 ? '#ffd23f' : '#2ee59d' }]}>
+          {socialStats.pendingIn > 0 ? `${socialStats.pendingIn} REQ` : socialStats.friends}
+        </Text>
+        <Text style={styles.cmdMiniLbl}>FRIENDS</Text>
+      </Pressable>
+
+      <Pressable
+        onPress={() => openAccountTab('peoples')}
+        style={({ pressed }) => [styles.cmdMiniBtn, styles.cmdMiniCyan, pressed && { opacity: 0.78, transform: [{ scale: 0.97 }] }]}
+      >
+        <Text style={[styles.cmdMiniVal, { color: '#00e5ff' }]}>
+          {socialStats.totalPilots > 0 ? socialStats.totalPilots : 'FIND'}
+        </Text>
+        <Text style={styles.cmdMiniLbl}>PEOPLES</Text>
+      </Pressable>
+
+      <Pressable
+        onPress={() => openAccountTab('board')}
+        style={({ pressed }) => [styles.cmdMiniBtn, styles.cmdMiniViolet, pressed && { opacity: 0.78, transform: [{ scale: 0.97 }] }]}
+      >
+        <Text style={[styles.cmdMiniVal, { color: '#c084fc' }]}>TOP</Text>
+        <Text style={styles.cmdMiniLbl}>RANKING</Text>
+      </Pressable>
+
       <Pressable
         onPress={() => openAccountTab('account')}
-        style={({ pressed }) => [styles.utilBtn, account ? styles.pillBtnAccent : styles.pillBtnDim, pressed && { opacity: 0.72 }]}
+        style={({ pressed }) => [styles.cmdMiniBtn, styles.cmdMiniGold, pressed && { opacity: 0.78, transform: [{ scale: 0.97 }] }]}
       >
-        <Text style={account ? styles.pillBtnTextAccent : styles.pillBtnTextDim} numberOfLines={1}>
-          {account ? `🪙 ${progression.coins} · LV${progression.level}` : 'SIGN IN'}
+        <Text style={[styles.cmdMiniVal, { color: '#ffd23f' }]} numberOfLines={1}>
+          {account ? `${progression.coins}c` : 'SIGN IN'}
         </Text>
+        <Text style={styles.cmdMiniLbl}>{account ? `LV ${progression.level}` : 'ACCOUNT'}</Text>
       </Pressable>
+
       <Pressable
         onPress={() => {
           if (sound) playSfx('pickup', 0.4);
           setShowGuide(true);
         }}
-        style={({ pressed }) => [styles.utilBtn, styles.pillBtnDim, pressed && { opacity: 0.72 }]}
+        style={({ pressed }) => [styles.cmdMiniBtn, styles.cmdMiniSlate, pressed && { opacity: 0.78, transform: [{ scale: 0.97 }] }]}
       >
-        <Text style={styles.pillBtnTextDim}>LAN GUIDE</Text>
-      </Pressable>
-      <Pressable
-        onPress={() => {
-          if (sound) playSfx('pickup', 0.4);
-          setShowSettings(true);
-        }}
-        accessibilityRole="button"
-        accessibilityLabel="Settings"
-        style={({ pressed }) => [styles.utilBtn, styles.pillBtnCyan, pressed && { opacity: 0.72 }]}
-      >
-        <Text style={styles.gearIconSmall}>{'\u2699\uFE0E'}</Text>
-        <Text style={styles.pillBtnTextCyan}>SETTINGS</Text>
+        <Text style={[styles.cmdMiniVal, { color: '#cbd5e1' }]}>?</Text>
+        <Text style={styles.cmdMiniLbl}>GUIDE</Text>
       </Pressable>
     </View>
   );
 
-  const isLandscape = orientation === 'landscape';
-  const activeLore = PLANE_LORE[planeType];
-
   return (
     <View style={[styles.screen, isLandscape && styles.screenLandscape]}>
       <MenuBackdrop />
-      {/* Landscape layout: 2 equal columns */}
+
       {isLandscape ? (
-        <View style={styles.landscapeRow}>
-          {/* Left Column: Aircraft Hangar Stage */}
-          <View style={styles.landscapeHangarCol}>
-            <HangarShowcase
-              selectedType={planeType}
-              onSelect={setPlaneType}
-              compact={true}
-              style={{ flex: 1 }}
-            />
-          </View>
+        /* Landscape command deck styled after image_c6b7b9a0.jpg */
+        <View style={styles.landscapeWrap}>
+          {/* Dramatic central F-22 formation */}
+          <Image source={MENU_HERO_LANDSCAPE} style={styles.landscapeHeroImg} resizeMode="contain" pointerEvents="none" />
 
-          {/* Right Column: Title, Profile, Controls, and Action Deck */}
-          <View style={styles.landscapeMenuCol}>
-            {/* Non-interactive Header Banner (clear of status bar) */}
-            <View style={styles.topBar}>
+          <View style={styles.landscapeCols}>
+            {/* Left Command Column */}
+            <View style={styles.landscapeLeftCol}>
               <View>
-                <View style={styles.titleRow}>
-                  <View style={styles.titlePip} />
-                  <Text style={styles.gameTitleSmall}>AEROFIGHER</Text>
-                </View>
-                <Text style={styles.gameSubtitleSmall}>AIRBASE ALPHA // TACTICAL DOGFIGHT</Text>
+                <Image source={MENU_LOGO} style={styles.logoLandscape} resizeMode="contain" />
+                {renderPilotStrip(true)}
+                <ErrorBanner message={error} />
               </View>
-              <View style={styles.statusPill}>
-                <View style={styles.statusDot} />
-                <Text style={styles.statusText}>READY</Text>
-              </View>
-            </View>
 
-            <ErrorBanner message={error} />
-
-            {/* Callsign Strip */}
-            <View style={styles.callsignStrip}>
-              <View style={[styles.wingBadge, { borderColor: activeLore.color }]}>
-                <Text style={[styles.wingBadgeText, { color: activeLore.color }]}>{activeLore.code}</Text>
-              </View>
-              <Text style={styles.callsignLabel}>CALLSIGN:</Text>
-              <TextInput
-                value={name}
-                onChangeText={setName}
-                style={styles.callsignInput}
-                maxLength={16}
-                placeholder="CALLSIGN"
-                placeholderTextColor={theme.dim}
-                autoCapitalize="characters"
+              <TacticalPlate
+                title="SOLO PLAY"
+                subtitle="CAMPAIGN & DOGFIGHT"
+                tone="amber"
+                icon={<Image source={ICON_FIRE} style={styles.plateIconImg} resizeMode="contain" />}
+                onPress={launchSolo}
               />
-              <Pressable onPress={rollCallsign} style={({ pressed }) => [styles.rerollBtn, pressed && { opacity: 0.6 }]}>
-                <Text style={styles.rerollText}>REROLL</Text>
-              </Pressable>
-            </View>
 
-            {/* Direct Social & Command Deck */}
-            {renderSocialDeck(true)}
-
-            {/* Center/Lower Utility Controls (Settings, Account, Guide — clear of status bar) */}
-            {renderUtilityDock(true)}
-
-            {/* Action Buttons */}
-            <View style={styles.actionGroup}>
-              <Pressable
-                onPress={() => {
-                  if (sound) playSfx('shoot', 0.4);
-                  go('solo');
-                }}
-                style={({ pressed }) => [styles.btnPrimary, pressed && { transform: [{ scale: 0.98 }], opacity: 0.9 }]}
-              >
-                <View style={styles.btnRow}>
-                  <View>
-                    <Text style={styles.btnPrimaryText}>SOLO DOGFIGHT</Text>
-                    <Text style={styles.btnPrimarySub}>INSTANT SCRAMBLE • AI SQUADRONS</Text>
-                  </View>
-                  <Text style={styles.btnPrimaryBadge}>LAUNCH ›</Text>
-                </View>
-              </Pressable>
-
-              <View style={styles.dualBtnRow}>
-                <Pressable
-                  onPress={async () => {
-                    if (sound) playSfx('shoot', 0.4);
-                    setBusy(true);
-                    try {
-                      await hostGame();
-                    } finally {
-                      setBusy(false);
-                    }
+              <View style={styles.leftBottomRow}>
+                <TacticalPlate
+                  title="HANGAR & JETS"
+                  subtitle={`${PLANES[planeType].label.toUpperCase()} · UPGRADE`}
+                  tone="slate"
+                  compact
+                  showChevron={false}
+                  icon={<Image source={ICON_SOLO} style={styles.plateIconSmall} resizeMode="contain" />}
+                  onPress={() => {
+                    if (sound) playSfx('pickup', 0.45);
+                    setShowHangar(true);
                   }}
-                  disabled={busy || !name.trim()}
-                  style={({ pressed }) => [
-                    styles.btnCyan,
-                    (busy || !name.trim()) && { opacity: 0.4 },
-                    pressed && { transform: [{ scale: 0.98 }], opacity: 0.8 },
-                  ]}
-                >
-                  <Text style={styles.btnCyanText}>{busy ? 'BROADCASTING...' : 'HOST SQUADRON'}</Text>
-                  <Text style={styles.btnSubText}>CREATE HOTSPOT ROOM</Text>
-                </Pressable>
-
+                  style={{ flex: 1 }}
+                />
                 <Pressable
                   onPress={() => {
-                    if (sound) playSfx('shoot', 0.4);
-                    go('join');
+                    if (sound) playSfx('pickup', 0.4);
+                    setShowGuide(true);
                   }}
-                  disabled={!name.trim()}
-                  style={({ pressed }) => [
-                    styles.btnEmerald,
-                    !name.trim() && { opacity: 0.4 },
-                    pressed && { transform: [{ scale: 0.98 }], opacity: 0.8 },
-                  ]}
+                  style={({ pressed }) => [styles.sideUtilBtn, pressed && { opacity: 0.75 }]}
                 >
-                  <Text style={styles.btnEmeraldText}>JOIN SQUADRON</Text>
-                  <Text style={styles.btnSubText}>SCAN LOCAL WIFI</Text>
+                  <Text style={styles.sideUtilText}>LAN GUIDE</Text>
                 </Pressable>
+                {account?.isAdmin ? (
+                  <Pressable
+                    onPress={() => setShowAdminAnalytics(true)}
+                    style={({ pressed }) => [styles.sideUtilBtn, styles.adminMiniBtn, pressed && { opacity: 0.75 }]}
+                  >
+                    <Text style={styles.adminMiniText}>ADMIN</Text>
+                  </Pressable>
+                ) : null}
               </View>
+            </View>
+
+            {/* Open Center Showcase for F-22 formation */}
+            <View style={{ flex: 0.72 }} pointerEvents="none" />
+
+            {/* Right Multiplayer & Social Column */}
+            <View style={styles.landscapeRightCol}>
+              {renderTopIcons(true)}
+
+              <View style={styles.actionStackCompact}>
+                <TacticalPlate
+                  title={busy ? 'BROADCASTING...' : 'HOST GAME'}
+                  subtitle="CREATE LAN / HOTSPOT ROOM"
+                  tone="cyan"
+                  compact
+                  disabled={busy || !name.trim()}
+                  icon={<Image source={ICON_HOST} style={styles.plateIconSmall} resizeMode="contain" />}
+                  onPress={launchHost}
+                />
+                <TacticalPlate
+                  title="JOIN GAME"
+                  subtitle="CONNECT TO HOST"
+                  tone="cyan"
+                  compact
+                  disabled={!name.trim()}
+                  icon={<Image source={ICON_JOIN} style={styles.plateIconSmall} resizeMode="contain" />}
+                  onPress={launchJoin}
+                />
+              </View>
+
+              {renderSocialBar(true)}
             </View>
           </View>
         </View>
       ) : (
-        /* Portrait layout: 100% viewport single screen */
-        <View style={styles.portraitRoot}>
-          {/* Non-interactive Top Banner (safe from status bar touch zone) */}
-          <View style={styles.topBar}>
-            <View>
-              <View style={styles.titleRow}>
-                <View style={styles.titlePip} />
-                <Text style={styles.gameTitle}>AEROFIGHER</Text>
-              </View>
-              <Text style={styles.gameSubtitle}>AIRBASE ALPHA // SUPERSONIC DOGFIGHT</Text>
+        /* Portrait tactical command menu styled after image_7fe37663.jpg */
+        <View style={styles.portraitWrap}>
+          {/* Top Utility Icons + Admin + LAN Pill */}
+          <View style={styles.portraitTopRow}>
+            <View style={styles.topLeftRow}>
+              {account?.isAdmin ? (
+                <Pressable
+                  onPress={() => setShowAdminAnalytics(true)}
+                  style={({ pressed }) => [styles.adminMiniBtn, pressed && { opacity: 0.75 }]}
+                >
+                  <Text style={styles.adminMiniText}>ADMIN</Text>
+                </Pressable>
+              ) : null}
             </View>
-            <View style={styles.statusPill}>
-              <View style={styles.statusDot} />
-              <Text style={styles.statusText}>READY</Text>
-            </View>
+            {renderTopIcons(false)}
           </View>
 
           <ErrorBanner message={error} />
 
-          {/* Pilot Callsign Bar */}
-          <View style={styles.callsignStrip}>
-            <View style={[styles.wingBadge, { borderColor: activeLore.color }]}>
-              <Text style={[styles.wingBadgeText, { color: activeLore.color }]}>{activeLore.code}</Text>
-            </View>
-            <Text style={styles.callsignLabel}>PILOT:</Text>
-            <TextInput
-              value={name}
-              onChangeText={setName}
-              style={styles.callsignInput}
-              maxLength={16}
-              placeholder="CALLSIGN (e.g. VIPER-07)"
-              placeholderTextColor={theme.dim}
-              autoCapitalize="characters"
-            />
-            <Pressable onPress={rollCallsign} style={({ pressed }) => [styles.rerollBtn, pressed && { opacity: 0.6 }]}>
-              <Text style={styles.rerollText}>REROLL</Text>
-            </Pressable>
+          {/* Winged Metallic Hero Crest + Pilot Badge + 5-Jet Squadron */}
+          <View style={styles.heroBlock}>
+            <Image source={MENU_LOGO} style={styles.logoPortrait} resizeMode="contain" />
+            {renderPilotStrip(false)}
+            <Image source={MENU_SQUADRON_PORTRAIT} style={styles.squadronPortrait} resizeMode="contain" />
           </View>
 
-          {/* Direct Social & Command Deck */}
-          {renderSocialDeck(false)}
-
-          {/* Central Hangar Stage (Fills available space) */}
-          <View style={styles.portraitHangarWrap}>
-            <HangarShowcase
-              selectedType={planeType}
-              onSelect={setPlaneType}
-              compact={false}
-              style={{ flex: 1 }}
+          {/* Main Riveted Combat Buttons */}
+          <View style={styles.actionStack}>
+            <TacticalPlate
+              title="SOLO VS BOTS"
+              subtitle="CAMPAIGN & PRACTICE"
+              tone="amber"
+              icon={<Image source={ICON_FIRE} style={styles.plateIconImg} resizeMode="contain" />}
+              onPress={launchSolo}
+            />
+            <TacticalPlate
+              title={busy ? 'BROADCASTING...' : 'HOST GAME'}
+              subtitle="CREATE HOTSPOT / LAN ROOM"
+              tone="cyan"
+              disabled={busy || !name.trim()}
+              icon={<Image source={ICON_HOST} style={styles.plateIconImg} resizeMode="contain" />}
+              onPress={launchHost}
+            />
+            <TacticalPlate
+              title="JOIN GAME"
+              subtitle="CONNECT TO LOCAL HOST"
+              tone="cyan"
+              disabled={!name.trim()}
+              icon={<Image source={ICON_JOIN} style={styles.plateIconImg} resizeMode="contain" />}
+              onPress={launchJoin}
             />
           </View>
 
-          {/* Center/Lower Utility Bar (Settings, Coins/Profile, Guide — comfortable thumb zone) */}
-          {renderUtilityDock(false)}
+          {/* All Social & Command Shortcut Buttons */}
+          {renderSocialBar(false)}
 
-          {/* Action Command Deck */}
-          <View style={styles.actionGroup}>
-            <Pressable
-              onPress={() => {
-                if (sound) playSfx('shoot', 0.4);
-                go('solo');
-              }}
-              style={({ pressed }) => [styles.btnPrimary, pressed && { transform: [{ scale: 0.98 }], opacity: 0.9 }]}
-            >
-              <View style={styles.btnRow}>
-                <View>
-                  <Text style={styles.btnPrimaryText}>SOLO DOGFIGHT</Text>
-                  <Text style={styles.btnPrimarySub}>INSTANT SCRAMBLE • AI SQUADRONS • 2 UNIQUE ZONES</Text>
-                </View>
-                <View style={styles.launchPill}>
-                  <Text style={styles.btnPrimaryBadge}>SCRAMBLE ›</Text>
-                </View>
-              </View>
-            </Pressable>
-
-            <View style={styles.dualBtnRow}>
-              <Pressable
-                onPress={async () => {
-                  if (sound) playSfx('shoot', 0.4);
-                  setBusy(true);
-                  try {
-                    await hostGame();
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-                disabled={busy || !name.trim()}
-                style={({ pressed }) => [
-                  styles.btnCyan,
-                  (busy || !name.trim()) && { opacity: 0.4 },
-                  pressed && { transform: [{ scale: 0.98 }], opacity: 0.8 },
-                ]}
-              >
-                <Text style={styles.btnCyanText}>{busy ? 'BROADCASTING...' : 'HOST SQUADRON'}</Text>
-                <Text style={styles.btnSubText}>CREATE LAN ROOM</Text>
-              </Pressable>
-
+          {/* Bottom Riveted Aircraft Cards + Full Hangar Button */}
+          <View style={styles.cardsSection}>
+            <View style={styles.cardsHeaderRow}>
+              <Text style={styles.cardsHeaderTitle}>SELECT AIRCRAFT ({PLANE_TYPES.indexOf(planeType) + 1}/{PLANE_TYPES.length})</Text>
               <Pressable
                 onPress={() => {
-                  if (sound) playSfx('shoot', 0.4);
-                  go('join');
+                  if (sound) playSfx('pickup', 0.45);
+                  setShowHangar(true);
                 }}
-                disabled={!name.trim()}
-                style={({ pressed }) => [
-                  styles.btnEmerald,
-                  !name.trim() && { opacity: 0.4 },
-                  pressed && { transform: [{ scale: 0.98 }], opacity: 0.8 },
-                ]}
+                style={({ pressed }) => [styles.hangarExpandBtn, pressed && { opacity: 0.75 }]}
               >
-                <Text style={styles.btnEmeraldText}>JOIN SQUADRON</Text>
-                <Text style={styles.btnSubText}>SCAN HOTSPOT</Text>
+                <Text style={styles.hangarExpandText}>FULL HANGAR ›</Text>
               </Pressable>
             </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.cardsScrollContent}
+            >
+              {PLANE_TYPES.map((t) => {
+                const unlocked = progression.unlockedPlanes.includes(t);
+                return (
+                  <AircraftMiniCard
+                    key={t}
+                    type={t}
+                    width={cardWidth}
+                    selected={planeType === t}
+                    unlocked={unlocked}
+                    coinCost={PLANE_COIN_COSTS[t]}
+                    onPress={() => {
+                      if (sound) playSfx('pickup', 0.45);
+                      if (unlocked) {
+                        setPlaneType(t);
+                      } else {
+                        setShowHangar(true);
+                      }
+                    }}
+                  />
+                );
+              })}
+            </ScrollView>
           </View>
         </View>
       )}
+
+      {/* Full Hangar Showcase Modal (all 8 planes, 3D/Skia spinning preview, coin unlocks, full lore) */}
+      <Modal visible={showHangar} transparent animationType="fade" onRequestClose={() => setShowHangar(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.hangarModalBox, isLandscape && { maxWidth: 680 }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>AIRBASE HANGAR // ARMORY</Text>
+              <Pressable onPress={() => setShowHangar(false)} hitSlop={10}>
+                <Text style={styles.modalCloseText}>[CLOSE]</Text>
+              </Pressable>
+            </View>
+            <HangarShowcase
+              selectedType={planeType}
+              onSelect={(t) => {
+                setPlaneType(t);
+              }}
+              compact={isLandscape}
+              style={{ flex: 1 }}
+            />
+          </View>
+        </View>
+      </Modal>
 
       {/* Clean Tactical Multiplayer Instructions Modal */}
       <Modal visible={showGuide} transparent animationType="fade" onRequestClose={() => setShowGuide(false)}>
@@ -465,7 +533,7 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.guideStepTitle, { color: theme.accent }]}>SCRAMBLE INTO BATTLE</Text>
-                <Text style={styles.guideStepDesc}>Host taps HOST SQUADRON. Other pilots tap JOIN SQUADRON to auto-scan and dogfight!</Text>
+                <Text style={styles.guideStepDesc}>Host taps HOST GAME. Other pilots tap JOIN GAME to auto-scan and dogfight!</Text>
               </View>
             </View>
 
@@ -521,7 +589,7 @@ export function HomeScreen({ onCheckUpdate, onSignedOut }: { onCheckUpdate?: () 
   );
 }
 
-const TOP_SAFE_PAD = Platform.OS === 'android' ? Math.max(26, (StatusBar.currentHeight ?? 24) + 6) : 20;
+const TOP_SAFE_PAD = Platform.OS === 'android' ? Math.max(24, (StatusBar.currentHeight ?? 24) + 4) : 18;
 
 const styles = StyleSheet.create({
   screen: {
@@ -529,368 +597,340 @@ const styles = StyleSheet.create({
     backgroundColor: '#040914',
     paddingHorizontal: 12,
     paddingTop: TOP_SAFE_PAD,
-    paddingBottom: 14,
+    paddingBottom: 10,
   },
   screenLandscape: {
     paddingHorizontal: 14,
-    paddingTop: TOP_SAFE_PAD * 0.75,
-    paddingBottom: 10,
+    paddingTop: Math.max(12, TOP_SAFE_PAD * 0.55),
+    paddingBottom: 8,
   },
-  portraitRoot: {
+  portraitWrap: {
     flex: 1,
     justifyContent: 'space-between',
   },
-  landscapeRow: {
-    flex: 1,
+  portraitTopRow: {
     flexDirection: 'row',
-    gap: 12,
-  },
-  landscapeHangarCol: {
-    flex: 1.15,
-  },
-  landscapeMenuCol: {
-    flex: 1,
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
   },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-  },
-  titleRow: {
+  topLeftRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
-  titlePip: {
-    width: 4,
-    height: 16,
+  topRightCol: {
+    alignItems: 'flex-end',
+    gap: 4,
+  },
+  iconBtnRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  octBtn: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  octBtnOff: {
+    opacity: 0.45,
+  },
+  offSlash: {
+    position: 'absolute',
+    width: 24,
+    height: 2.5,
+    backgroundColor: '#ff4d4d',
+    transform: [{ rotate: '-45deg' }],
     borderRadius: 2,
-    backgroundColor: '#ffd23f',
   },
-  gameTitle: {
-    color: '#ffd23f',
-    fontSize: 20,
-    fontWeight: '900',
-    letterSpacing: 2.5,
-  },
-  gameSubtitle: {
-    color: '#94a3b8',
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-  },
-  gameTitleSmall: {
-    color: '#ffd23f',
-    fontSize: 16,
-    fontWeight: '900',
-    letterSpacing: 2,
-  },
-  gameSubtitleSmall: {
-    color: '#94a3b8',
-    fontSize: 8,
-    fontWeight: '800',
-    letterSpacing: 1,
-  },
-  utilityDock: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginVertical: 4,
-  },
-  utilBtn: {
-    flex: 1,
-    minHeight: 38,
-    borderRadius: 8,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 7,
-  },
-  gearIconSmall: {
-    color: '#00e5ff',
-    fontSize: 15,
-    lineHeight: 17,
-    fontWeight: '900',
-  },
-  topPillRow: {
+  lanBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-  },
-  gearBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    borderWidth: 1.5,
-    borderColor: 'rgba(0, 229, 255, 0.55)',
-    backgroundColor: 'rgba(0, 229, 255, 0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  gearIcon: {
-    color: '#00e5ff',
-    fontSize: 22,
-    lineHeight: 26,
-    fontWeight: '900',
-    textAlign: 'center',
-  },
-  pillBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
+    backgroundColor: 'rgba(6, 20, 32, 0.85)',
     borderWidth: 1,
-  },
-  pillBtnCyan: {
-    backgroundColor: 'rgba(0, 229, 255, 0.12)',
-    borderColor: 'rgba(0, 229, 255, 0.4)',
-  },
-  pillBtnAccent: {
-    backgroundColor: 'rgba(255, 210, 63, 0.14)',
-    borderColor: 'rgba(255, 210, 63, 0.45)',
-  },
-  pillBtnDim: {
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    borderColor: 'rgba(255, 255, 255, 0.14)',
-  },
-  pillBtnAdmin: {
-    backgroundColor: 'rgba(244, 63, 94, 0.18)',
-    borderColor: 'rgba(244, 63, 94, 0.65)',
-  },
-  pillBtnTextAdmin: {
-    color: '#fb7185',
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.6,
-  },
-  pillBtnTextCyan: {
-    color: '#00e5ff',
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  pillBtnTextAccent: {
-    color: '#ffd23f',
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  pillBtnTextDim: {
-    color: '#94a3b8',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  callsignStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(7, 18, 36, 0.85)',
-    borderWidth: 1,
-    borderColor: 'rgba(0, 229, 255, 0.28)',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    gap: 8,
-    marginBottom: 6,
-  },
-  wingBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-    borderWidth: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.35)',
-  },
-  wingBadgeText: {
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-  },
-  telemetryStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    backgroundColor: 'rgba(7, 18, 36, 0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(0, 229, 255, 0.18)',
-    borderRadius: 8,
-    paddingVertical: 6,
-    paddingHorizontal: 8,
-    marginBottom: 4,
-  },
-  telemetryItem: {
-    alignItems: 'center',
-  },
-  telemetryVal: {
-    color: '#ffd23f',
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-  },
-  telemetryLbl: {
-    color: '#64748b',
-    fontSize: 8,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    marginTop: 1,
-  },
-  telemetryDiv: {
-    width: 1,
-    height: 18,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  callsignLabel: {
-    color: '#00e5ff',
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-  },
-  callsignInput: {
-    flex: 1,
-    color: '#ffffff',
-    fontSize: 13,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    paddingVertical: 2,
-  },
-  rerollBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    borderColor: 'rgba(46, 229, 157, 0.4)',
     borderRadius: 5,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-  },
-  rerollText: {
-    color: '#cbd5e1',
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.6,
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 4,
-    backgroundColor: 'rgba(0, 245, 212, 0.1)',
-    borderWidth: 1,
-    borderColor: 'rgba(0, 245, 212, 0.3)',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
   },
   statusDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#00f5d4',
+    backgroundColor: '#2ee59d',
   },
-  statusText: {
-    color: '#00f5d4',
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.6,
-  },
-  portraitHangarWrap: {
-    flex: 1,
-    marginVertical: 4,
-  },
-  actionGroup: {
-    gap: 6,
-    marginTop: 4,
-  },
-  btnPrimary: {
-    backgroundColor: '#ffd23f',
-    borderRadius: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderWidth: 1,
-    borderColor: '#ffe58f',
-    shadowColor: '#ffd23f',
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-  },
-  btnRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  btnPrimaryText: {
-    color: '#040d1a',
-    fontSize: 15,
-    fontWeight: '900',
-    letterSpacing: 1.5,
-  },
-  btnPrimarySub: {
-    color: 'rgba(4, 13, 26, 0.72)',
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.6,
-    marginTop: 1,
-  },
-  launchPill: {
-    backgroundColor: 'rgba(4, 13, 26, 0.14)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-  },
-  btnPrimaryBadge: {
-    color: '#040d1a',
-    fontSize: 11,
+  lanText: {
+    color: '#9ee6cf',
+    fontSize: 8.5,
     fontWeight: '900',
     letterSpacing: 0.8,
   },
-  dualBtnRow: {
+  heroBlock: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  logoPortrait: {
+    width: '100%',
+    height: 76,
+  },
+  logoLandscape: {
+    width: '100%',
+    height: 58,
+    marginBottom: 4,
+  },
+  squadronPortrait: {
+    width: '100%',
+    height: 82,
+    marginTop: 2,
+  },
+  pilotStrip: {
+    width: '92%',
     flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(11, 22, 36, 0.90)',
+    borderWidth: 1.2,
+    borderColor: '#485d72',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    gap: 7,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  pilotStripCompact: {
+    width: '100%',
+    paddingVertical: 3,
+  },
+  levelPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(12, 42, 34, 0.85)',
+    borderWidth: 1,
+    borderRadius: 5,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  levelCode: {
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
+  levelNum: {
+    color: '#6ef2be',
+    fontSize: 9,
+    fontWeight: '900',
+  },
+  callsignInput: {
+    flex: 1,
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '900',
+    letterSpacing: 0.9,
+    paddingVertical: 1,
+  },
+  rerollBtn: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 5,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+  },
+  rerollText: {
+    color: '#cbd5e1',
+    fontSize: 8.5,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  xpTrackMini: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  xpFillMini: {
+    height: 2,
+    backgroundColor: '#2ee59d',
+  },
+  actionStack: {
+    gap: 7,
+  },
+  actionStackCompact: {
     gap: 8,
   },
-  btnCyan: {
+  plateIconImg: {
+    width: 38,
+    height: 38,
+  },
+  plateIconSmall: {
+    width: 30,
+    height: 30,
+  },
+  socialRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  cmdMiniBtn: {
     flex: 1,
-    backgroundColor: 'rgba(0, 229, 255, 0.14)',
     borderRadius: 8,
     borderWidth: 1.2,
-    borderColor: '#00e5ff',
-    paddingVertical: 9,
+    paddingVertical: 5,
+    paddingHorizontal: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  btnCyanText: {
-    color: '#00e5ff',
-    fontSize: 12,
+  cmdMiniEmerald: {
+    borderColor: 'rgba(46, 229, 157, 0.5)',
+    backgroundColor: 'rgba(7, 36, 30, 0.82)',
+  },
+  cmdMiniAlert: {
+    borderColor: '#ffd23f',
+    backgroundColor: 'rgba(58, 38, 10, 0.88)',
+  },
+  cmdMiniCyan: {
+    borderColor: 'rgba(0, 210, 255, 0.5)',
+    backgroundColor: 'rgba(7, 28, 46, 0.82)',
+  },
+  cmdMiniViolet: {
+    borderColor: 'rgba(192, 132, 252, 0.5)',
+    backgroundColor: 'rgba(30, 15, 50, 0.82)',
+  },
+  cmdMiniGold: {
+    borderColor: 'rgba(255, 210, 63, 0.55)',
+    backgroundColor: 'rgba(42, 30, 10, 0.82)',
+  },
+  cmdMiniSlate: {
+    borderColor: '#4e6275',
+    backgroundColor: 'rgba(15, 25, 38, 0.84)',
+  },
+  cmdMiniVal: {
+    fontSize: 11,
     fontWeight: '900',
-    letterSpacing: 1,
+    letterSpacing: 0.4,
   },
-  btnEmerald: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 245, 212, 0.14)',
-    borderRadius: 8,
-    borderWidth: 1.2,
-    borderColor: '#00f5d4',
-    paddingVertical: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  btnEmeraldText: {
-    color: '#00f5d4',
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 1,
-  },
-  btnSubText: {
+  cmdMiniLbl: {
     color: '#94a3b8',
-    fontSize: 8,
-    fontWeight: '800',
+    fontSize: 7.5,
+    fontWeight: '900',
     letterSpacing: 0.7,
-    marginTop: 2,
+    marginTop: 1,
+  },
+  cardsSection: {
+    gap: 4,
+  },
+  cardsHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+  },
+  cardsHeaderTitle: {
+    color: '#8da3b8',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  hangarExpandBtn: {
+    backgroundColor: 'rgba(255, 162, 27, 0.16)',
+    borderWidth: 1,
+    borderColor: '#ff9e1b',
+    borderRadius: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  hangarExpandText: {
+    color: '#ffd23f',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  cardsScrollContent: {
+    gap: 6,
+    paddingHorizontal: 1,
+  },
+  landscapeWrap: {
+    flex: 1,
+    position: 'relative',
+  },
+  landscapeHeroImg: {
+    position: 'absolute',
+    alignSelf: 'center',
+    top: '8%',
+    width: '40%',
+    height: '86%',
+  },
+  landscapeCols: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    justifyContent: 'space-between',
+  },
+  landscapeLeftCol: {
+    flex: 1.05,
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+  },
+  landscapeRightCol: {
+    flex: 1.05,
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+  },
+  leftBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  sideUtilBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 11,
+    borderRadius: 8,
+    backgroundColor: 'rgba(15, 25, 38, 0.90)',
+    borderWidth: 1.4,
+    borderColor: '#56697d',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sideUtilText: {
+    color: '#cbd5e1',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
+  adminMiniBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: 6,
+    backgroundColor: 'rgba(244, 63, 94, 0.22)',
+    borderWidth: 1.2,
+    borderColor: '#fb7185',
+  },
+  adminMiniText: {
+    color: '#fda4af',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.8,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.8)',
+    backgroundColor: 'rgba(0, 0, 0, 0.84)',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 20,
+    padding: 16,
+  },
+  hangarModalBox: {
+    width: '100%',
+    maxWidth: 460,
+    height: '84%',
+    backgroundColor: '#071224',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: '#ff9e1b',
+    padding: 14,
+    gap: 10,
   },
   modalBox: {
     width: '100%',
@@ -908,17 +948,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255, 255, 255, 0.1)',
-    paddingBottom: 10,
+    paddingBottom: 8,
   },
   modalTitle: {
     color: '#00e5ff',
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '900',
     letterSpacing: 1,
   },
   modalCloseText: {
-    color: '#94a3b8',
-    fontSize: 14,
+    color: '#ffd23f',
+    fontSize: 12,
     fontWeight: '900',
   },
   guideStepRow: {
@@ -967,75 +1007,5 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '900',
     letterSpacing: 1,
-  },
-  socialDeck: {
-    flexDirection: 'row',
-    gap: 6,
-    marginBottom: 8,
-  },
-  socialCard: {
-    flex: 1,
-    backgroundColor: 'rgba(7, 18, 36, 0.88)',
-    borderRadius: 10,
-    borderWidth: 1,
-    paddingVertical: 7,
-    paddingHorizontal: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  socialCardEmerald: {
-    borderColor: 'rgba(46, 229, 157, 0.4)',
-    backgroundColor: 'rgba(6, 40, 32, 0.65)',
-  },
-  socialCardAlert: {
-    borderColor: 'rgba(255, 210, 63, 0.75)',
-    backgroundColor: 'rgba(66, 44, 12, 0.75)',
-  },
-  socialCardCyan: {
-    borderColor: 'rgba(0, 229, 255, 0.4)',
-    backgroundColor: 'rgba(6, 32, 52, 0.65)',
-  },
-  socialCardViolet: {
-    borderColor: 'rgba(192, 132, 252, 0.4)',
-    backgroundColor: 'rgba(34, 16, 56, 0.65)',
-  },
-  socialCardGold: {
-    borderColor: 'rgba(255, 210, 63, 0.4)',
-    backgroundColor: 'rgba(42, 32, 10, 0.65)',
-  },
-  socialCardTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  socialVal: {
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  socialLbl: {
-    color: '#94a3b8',
-    fontSize: 8,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-    marginTop: 2,
-  },
-  reqDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#ffd23f',
-  },
-  xpBarTrack: {
-    width: '85%',
-    height: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    borderRadius: 2,
-    overflow: 'hidden',
-    marginTop: 3,
-  },
-  xpBarFill: {
-    height: 3,
-    backgroundColor: '#ffd23f',
   },
 });
